@@ -182,3 +182,21 @@ if [[ -n "$REPEAT_CONSENSUS_FASTA" ]]; then
     $MEME_PREFIX fimo --text --skip-matched-sequence $(pgc_flag fimo) --verbosity 1 --thresh "$FIMO_THRESH" "$REPS" "$REPEAT_CONSENSUS_FASTA" \
         > "$WORK/motifs/reps_vs_repeat_consensus.tsv"
 fi
+
+# Co-occupancy modules of the final families (motifs.family_cooccupancy_mode: modules): families whose sites sit on
+# the same positions of the peak windows are grouped, never merged. Sites are BED (0-based half-open) on both sides.
+MODS="$WORK/motifs/family_modules.tsv"
+if [[ -n "${FAMILY_COOCC_MIN:-}" && "$FAMILY_COOCC_MODE" == "modules" ]]; then
+    site_files=()
+    while read -r s _; do
+        [[ -s "$WORK/scan/$s.peaks.sites.bed.gz" ]] && site_files+=("$WORK/scan/$s.peaks.sites.bed.gz")
+    done < <(sample_col sample_id)
+    [[ ${#site_files[@]} -gt 0 ]] || { log "ERROR: no site files for the co-occupancy modules"; exit 1; }
+    log "co-occupancy modules of the families (similarity >= $FAMILY_COOCC_MIN; containment rule ${FAMILY_COOCC_CONTAINMENT}, 0 = off; floor ${FAMILY_COOCC_FLOOR})"
+    python3 "$ROOT/bin/cooccupancy.py" modules --families "$WORK/motifs/families.tsv" --sites "${site_files[@]}" \
+        --threshold "$FAMILY_COOCC_MIN" --overlap "$FAMILY_COOCC_OVERLAP" \
+        --containment "$FAMILY_COOCC_CONTAINMENT" --floor "$FAMILY_COOCC_FLOOR" \
+        --pairs-out "$WORK/motifs/family_module_pairs.tsv" --out "$MODS"
+else
+    rm -f "$MODS" "$WORK/motifs/family_module_pairs.tsv"   # off: no stale modules from an earlier run
+fi

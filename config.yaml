@@ -121,11 +121,24 @@ motifs:
                                  # (broadPeak files have no summit: summit mode then uses the midpoint, so use peak for broad peaks)
   summit_flank: 100
   fimo_thresh: 1.0e-4
-  family_evalue: 0.05            # Tomtom E-value defining "similar" discovered motifs
-  family_cut_height: 0.5         # hclust (average linkage) cut on d = min(1, E / family_evalue)
-  family_cooccupancy_min: 0.7    # second family stage (null = Tomtom only): merge Tomtom families whose sites coincide,
-                                 # average linkage, while the average pair similarity is >= this. Check on a finished run:
-                                 #   python3 bin/cooccupancy.py assess --crossrun <outdir> --show 0.7
+  # Motif families (step 04, R/family_clustering.R): a family holds motifs that are the same motif up to a shift
+  # (frame) or reverse complement. Choose these on a run that stopped after step 02:
+  #   bash run_all.sh config.yaml 0 2 ; sbatch tune/tune_families.sh <config.yaml>   (see the README)
+  family_tomtom_dist: pearson    # Tomtom -dist for the all-vs-all comparison (allr, ed, kullback, pearson, sandelin, ...)
+  family_evalue: 0.05            # Tomtom E-value scale: pair distance d = min(1, E / family_evalue)
+  family_cut_height: 0.5         # tree cut on d. With complete linkage every pair in a family has E <= cut x family_evalue
+  family_linkage: complete       # complete (every pair must be similar: no chaining through a third motif) | average | single
+  family_min_overlap_frac: 0.5   # a pair counts as similar only if Tomtom's alignment covers >= this share of the
+                                 # shorter motif (frame-shifted copies overlap most of each other; a 5-bp corner does not)
+  family_min_informative_cols: 8 # motifs with fewer informative columns are dropped before clustering (0 = keep all);
+                                 # degenerate motifs (mostly N/S/W) resemble everything and bridge unrelated motifs.
+                                 # Dropped motifs: work/motifs/dropped_low_information.tsv and tables/table01c_dropped_motifs
+  family_informative_col_prob: 0.6  # a column is informative when its most likely base has at least this probability
+  family_cooccupancy_mode: modules  # modules: families are never merged; step 05 groups them by site co-occupancy into
+                                 # modules (tables/table02d_family_modules, module_id in table02_repeat_likeness, Figure 17).
+                                 # merge: merge Tomtom families whose sites coincide (joins motifs that do not look alike)
+  family_cooccupancy_min: 0.7    # co-occupancy similarity for a module (mode modules) or a merge (mode merge);
+                                 # null = off. Groups use average linkage while the average pair similarity is >= this.
   family_cooccupancy_overlap: 0.5  # two sites coincide when they overlap by this share of the shorter motif
   family_cooccupancy_containment: 0.85  # pair similarity = containment (share of the nested family's sites on the other's)
                                  # when containment >= this and mutual >= family_cooccupancy_floor; otherwise mutual

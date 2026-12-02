@@ -370,6 +370,67 @@ def cmd_merge(a):
         f"overlap >= {a.overlap:g} x the shorter motif)")
 
 
+# ------------------------------------------------------------------------------------------------ modules
+def write_pairs(path, rows):
+    pc = ["family_a", "family_b", "width_a", "width_b", "n_sites_a", "n_sites_b", "min_overlap_bp",
+          "frac_a_in_b", "frac_b_in_a", "mutual", "containment", "similarity", "rule"]
+    with open(path + ".tmp", "w") as fh:
+        fh.write("\t".join(pc) + "\n")
+        for r in sorted(rows, key=lambda r: (-r["similarity"], -r["mutual"])):
+            fh.write("\t".join(f"{r[c]:.4f}" if isinstance(r[c], float) else str(r[c]) for c in pc) + "\n")
+    os.replace(path + ".tmp", path)
+
+
+def cmd_modules(a):
+    """Group the final families by site co-occupancy without merging them (step 05, mode modules)."""
+    S = load_sites_bed(a.sites)
+    sites = S.finish()
+    fams = sorted(r["family_id"] for r in csv.DictReader(open(a.families), delimiter="\t"))
+    scanned = {f: v for f, v in sites.items() if f in set(fams) and len(v[0]) >= a.min_sites}
+    log(f"{len(fams)} families; {len(scanned)} with at least {a.min_sites} sites are compared")
+    rows, groups = [], []
+    if len(scanned) >= 2:
+        names, rows = pairwise(scanned, a.overlap)
+        score(rows, a.containment, a.floor)
+        groups = average_linkage(names, rows, a.threshold)
+    else:
+        groups = [[f] for f in scanned]
+    groups.sort(key=lambda g: (-len(g), min(g)))
+    write_pairs(a.pairs_out, rows)
+    with open(a.out + ".tmp", "w") as fh:
+        fh.write("family_id\tmodule_id\tmodule_size\tmodule_families\tn_sites\tcompared\n")
+        k = 0
+        for g in groups:
+            k += 1
+            for f in sorted(g):
+                fh.write(f"{f}\tM{k:02d}\t{len(g)}\t{'+'.join(sorted(g))}\t{len(sites[f][0])}\tTRUE\n")
+        for f in fams:
+            if f not in scanned:
+                n = len(sites[f][0]) if f in sites else 0
+                fh.write(f"{f}\tNA\tNA\tNA\t{n}\tFALSE\n")
+    os.replace(a.out + ".tmp", a.out)
+    log(f"co-occupancy modules: {len(scanned)} families -> {len(groups)} modules "
+        f"({sum(1 for g in groups if len(g) > 1)} with more than one family; average similarity >= {a.threshold:g}; "
+        f"{rule_text(a)}; overlap >= {a.overlap:g} x the shorter motif). Families are not merged.")
+
+
+def cmd_motif_pairs(a):
+    """Site co-occupancy between individual motifs (family tuning): FIMO --text files of every discovered motif."""
+    S = load_sites_fimo(a.fimo)
+    sites = S.finish()
+    scanned = {m: v for m, v in sites.items() if len(v[0]) >= a.min_sites}
+    log(f"{len(sites)} motifs with sites; {len(scanned)} with at least {a.min_sites} sites are compared")
+    names, rows = pairwise(scanned, a.overlap) if len(scanned) >= 2 else ([], [])
+    score(rows, a.containment, a.floor)
+    write_pairs(a.out, rows)
+    with open(a.sites_out + ".tmp", "w") as fh:
+        fh.write("motif_uid\tn_sites\tcompared\n")
+        for m in sorted(sites):
+            fh.write(f"{m}\t{len(sites[m][0])}\t{'TRUE' if m in scanned else 'FALSE'}\n")
+    os.replace(a.sites_out + ".tmp", a.sites_out)
+    log(f"wrote {len(rows)} motif pairs to {a.out}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -390,6 +451,20 @@ def main():
     s.add_argument("--pairs-out"); s.add_argument("--out", required=True)
     s.add_argument("--containment", type=float, required=True, help="0 = off")
     s.add_argument("--floor", type=float, required=True)
+    s = sp.add_parser("modules", help="group final families by site co-occupancy (no merging)")
+    s.add_argument("--families", required=True, help="work/motifs/families.tsv")
+    s.add_argument("--sites", nargs="+", required=True, help="work/scan/<sample>.peaks.sites.bed.gz")
+    s.add_argument("--threshold", type=float, required=True); s.add_argument("--overlap", type=float, default=0.5)
+    s.add_argument("--min-sites", type=int, default=20)
+    s.add_argument("--containment", type=float, required=True, help="0 = off")
+    s.add_argument("--floor", type=float, required=True)
+    s.add_argument("--pairs-out", required=True); s.add_argument("--out", required=True)
+    s = sp.add_parser("motif-pairs", help="site co-occupancy between individual motifs (family tuning)")
+    s.add_argument("--fimo", nargs="+", required=True); s.add_argument("--overlap", type=float, default=0.5)
+    s.add_argument("--min-sites", type=int, default=20)
+    s.add_argument("--containment", type=float, required=True, help="0 = off")
+    s.add_argument("--floor", type=float, required=True)
+    s.add_argument("--out", required=True); s.add_argument("--sites-out", required=True)
     a = ap.parse_args()
     if not 0 < a.overlap <= 1:
         die("--overlap must be above 0 and at most 1")
@@ -397,9 +472,9 @@ def main():
         die("--containment must be between 0 (off) and 1")
     if not 0 <= a.floor <= 1:
         die("--floor must be between 0 and 1")
-    if a.cmd == "merge" and not 0 < a.threshold <= 1:
+    if a.cmd in ("merge", "modules") and not 0 < a.threshold <= 1:
         die("--threshold must be above 0 and at most 1")
-    {"assess": cmd_assess, "merge": cmd_merge}[a.cmd](a)
+    {"assess": cmd_assess, "merge": cmd_merge, "modules": cmd_modules, "motif-pairs": cmd_motif_pairs}[a.cmd](a)
 
 
 if __name__ == "__main__":

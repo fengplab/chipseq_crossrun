@@ -17,12 +17,12 @@ If you also use R outside conda, packages in your personal library (`~/R/<platfo
 
 ## Cluster settings (check before running elsewhere)
 
-The Slurm scripts (`models/level1.sbatch`, `tune/run_tuning.sbatch`, `extra/*.sbatch`, `extra/oligo_activation/oligo_motif_activation.sh`, `tests/bench_level1.sbatch`)
+The Slurm scripts (`models/level1.sbatch`, `tune/run_tuning.sbatch`, `tune/tune_families.sbatch`, `extra/*.sbatch`, `extra/oligo_activation/oligo_motif_activation.sh`, `tests/bench_level1.sbatch`)
 were written for one Slurm cluster. Before using them on yours, check that their settings suit it:
 
 - **Wall time:** the scripts set no time limit. If your cluster requires one, or its default is short, add
   `#SBATCH --time=...` sized for your data.
-- **Partition:** they use `--partition=defq` (`bigmem` for the Level 1, tuning and benchmark jobs); change
+- **Partition:** they use `--partition=defq` (`bigmem` for the Level 1, bin-size tuning and benchmark jobs); change
   these to partitions that exist on your cluster.
 - **CPUs and memory:** `--cpus-per-task` and `--mem` were sized for the original data; adjust them to your data
   and node sizes (and `binding_models.level1_threads` to match the Level 1 CPUs).
@@ -121,7 +121,9 @@ All outputs go to `<outdir>/tables` and `<outdir>/figures`.
 
 **Q1. Motif occurrence and repeat-likeness**
 
-- `table01_master_motifs`: every de novo motif, with its family, best known match, and sample metadata.
+- `table01_master_motifs`: every de novo motif that entered a family, with its family, best known match, and sample metadata.
+- `table01c_dropped_motifs`: de novo motifs dropped before clustering by `motifs.family_min_informative_cols` (written only when any were dropped).
+- `table02d_family_modules`: site co-occupancy between every pair of compared families, the basis of the modules (`module_id` in `table02_repeat_likeness`, Figure 17; `family_cooccupancy_mode: modules`).
 - `table02_motif_prevalence`: family × sample. Contains % of peaks with ≥ 1 site, genomic-background %, fold enrichment, Fisher q, `detected`, sites per occupied peak, and whether XSTREME found it de novo in that sample. The `_matrix` version is wide.
 - `table02_repeat_likeness`: one row per family. Contains:
   - mean and max sites per occupied peak
@@ -354,16 +356,100 @@ With `--crossrun-config`, the FASTA, bigBeds, BAM, peaks and the bundle's alias 
 
 ## Methods notes
 
-**Motif families.** Tomtom (Pearson, min overlap 5) is run all-vs-all on every de novo motif. The distance is d = min(1, E / `family_evalue`), and families come from average-linkage clustering cut at `family_cut_height`. Each family's representative is the member with the best XSTREME SEA p-value. Because every sample is rescanned with every representative, a family found de novo in only one run is still counted everywhere.
+**Motif families.** A family holds motifs that are the same motif up to a shift (frame) or reverse complement;
+motifs that do not look alike are never merged. Step 04 (`R/04_cluster_families.R`, rules in
+`R/family_clustering.R`):
 
-**Second family stage: site co-occupancy (optional).** Tomtom compares PWMs, so the same repeat read in a different frame or at a different length can stay as separate families even though their sites sit on top of each other. With `motifs.family_cooccupancy_min` set, step 04 scans the peak sequences with the Tomtom representatives (same FIMO settings as step 05) and merges families by where their sites fall. A site of A coincides with B when it overlaps a B site by at least `family_cooccupancy_overlap` (default 0.5) of the shorter motif, strand ignored. For each pair, `mutual` is the smaller and `containment` the larger of "share of A's sites on a B site" and "share of B's sites on an A site". The pair similarity is `containment` when `containment` ≥ `family_cooccupancy_containment` (0.85) and `mutual` ≥ `family_cooccupancy_floor` (0.5), and `mutual` otherwise. The first part catches a sub-variant or shorter motif whose sites lie almost all on another family that also has sites elsewhere; balanced pairs with moderate overlap in both directions (motifs that only sit near each other in the same repeat array) keep `mutual`; the floor stops a small motif nested in a large family from being absorbed when the two share little. Families are merged by average linkage while the average similarity is at or above `family_cooccupancy_min` (0.7 in the shipped `config.yaml`; `null` turns the stage off; `family_cooccupancy_containment: null` uses `mutual` alone). Families with fewer than 20 sites are left as they are. The merged family's representative is the member with the best SEA p-value; `families.tsv` gains `tomtom_family`, `work/motifs/families.tomtom.tsv` keeps the stage-1 result, and `work/motifs/cooccupancy/family_cooccupancy_pairs.tsv` has every pair with `mutual`, `containment`, `similarity` and which `rule` scored it. To see what a setting does on a finished run, `python3 bin/cooccupancy.py assess --crossrun <outdir> --show 0.7` reads `work/scan/*.peaks.sites.bed.gz`, changes nothing, and prints the distribution of `mutual`, the groups each threshold would make, and the top pairs.
+1. **Information gate.** A motif with fewer than `family_min_informative_cols` (default 8) informative columns is
+   dropped before clustering.
+   - A column is informative when its most likely base has probability ≥ `family_informative_col_prob` (0.6).
+   - Degenerate motifs (mostly N/S/W) resemble almost everything, so they would bridge unrelated motifs.
+   - Mean information per column is deliberately not used: it would drop gapped motifs (CTCF with its upstream
+     module) and GC-rich motifs whose informative columns are strong.
+   - Dropped motifs are listed in `work/motifs/dropped_low_information.tsv` and `tables/table01c_dropped_motifs.tsv`,
+     and stay in `xstreme_motifs.tsv`.
+2. **Pair similarity.** Tomtom (`-dist family_tomtom_dist`, default pearson; min overlap 5) is run all-vs-all.
+   - d = min(1, E / `family_evalue`), counted only when the alignment covers ≥ `family_min_overlap_frac` (0.5) of
+     the shorter motif. A frame-shifted copy overlaps most of the other motif; a 5-bp corner does not.
+   - All other pairs: d = 1.
+3. **Clustering.** `family_linkage` (default complete), cut at `family_cut_height`.
+   - With complete linkage *every* pair in a family has Tomtom E ≤ `family_cut_height` × `family_evalue` and
+     enough overlap, so no motif joins only through a third one.
+   - Average linkage (the earlier behaviour) is still available.
+   - Pairs that count as similar are in `work/motifs/family_pairs.tsv`.
 
-**Motif occurrence and detection.** FIMO (p < `fimo_thresh`) reports every site, unlike MEME's ZOOPS `SITES` column. Palindromic sites counted on both strands are collapsed. A family counts as "detected" in a sample when it passes the q and fold thresholds (`detect_qvalue`, `detect_min_enrichment`) against the reference set by `motifs.detect_against`:
-- **`genomic`** (default): peaks versus the same windows relocated at random in the genome. This is the stricter question: is the motif more common at the peaks than in DNA at large?
-- **`shuffled`**: peaks versus shuffled copies of the same peaks, via SEA. This is the comparison XSTREME used to discover the motifs. Repeats and other sequence structure pass it easily, because shuffling destroys that structure.
-- **`both`** or **`either`** combine the two.
+Each family's representative is the member with the best XSTREME SEA p-value. Every sample is rescanned with every
+representative, so a family found de novo in only one run is still counted everywhere.
 
-Step 9 prints a one-line diagnosis to the log: median prevalence in peaks and background, median fold, and how many tests pass each criterion. Use it to tell whether nothing is enriched over the genome, or whether prevalence is saturated (most windows contain a site at all), which calls for `seq_mode: summit` or a smaller `fimo_thresh`.
+**Choosing the family settings (tuning, once per project).** The settings can be chosen on your own motifs before
+the rest of the pipeline runs. After that, every run uses the config's values and runs straight through:
+
+```bash
+bash run_all.sh config.yaml 0 2                                  # setup, inputs and motif discovery
+mkdir -p logs && sbatch tune/tune_families.sbatch config.yaml     # or: bash tune/tune_families.sh config.yaml
+# read <outdir>/family_tuning/family_tuning.png and family_tuning_grid.tsv, then paste the values from
+# <outdir>/family_tuning/recommended_config.yaml into the config's motifs: block
+bash run_all.sh config.yaml 3                                    # the rest of the pipeline (steps 3-22)
+```
+
+`tune/tune_families.sh` changes nothing in the run. Its output goes to `<outdir>/family_tuning/` and its log to
+`<outdir>/logs/tune_families_<time>.log`. It:
+1. runs Tomtom once per distance in the grid;
+2. runs FIMO of *every* discovered motif on every sample's peak windows (at `fimo_thresh`);
+3. measures how much the sites of every two motifs coincide (`bin/cooccupancy.py motif-pairs`, the same
+   similarity as the co-occupancy modules);
+4. clusters the motifs with the pipeline's own code for every combination of `--dists` (pearson, ed, sandelin,
+   kullback), `--evalues` (0.01–0.2), `--overlaps` (0.4–0.7) and `--min-cols` (0, 6, 8, 10).
+
+Each setting is scored by where the motifs' sites fall. Frame-shifted copies of one motif hit the same positions,
+while neighbouring pieces of a repeat hit adjacent ones:
+- **within:** the lowest site co-occupancy between two members of a family (low = the family holds motifs that do
+  not sit together);
+- **split pairs:** pairs of families whose representatives' sites coincide ≥ `--split-max` (0.5), i.e. one motif
+  split in two;
+- **multi-sample:** the share of families rediscovered in ≥ 2 samples.
+
+The recommended setting has no split pair and every family coherent (within ≥ `--within-min`, 0.5). Among those it
+has the most families, counting only families with a motif that passes the config's own information gate:
+otherwise keeping degenerate motifs, each as its own family, would always look best. Ties go to more multi-sample
+families, then to the setting closest to the current config.
+
+The information gate is therefore reported, not optimised. Keep your value unless the grid shows a reason to change
+it. `family_cut_height`, `family_linkage` and `family_informative_col_prob` are taken from the config and held fixed.
+
+Outputs:
+- `family_tuning_grid.tsv`: every setting with its scores;
+- `family_tuning_families.tsv`, `family_tuning_members.tsv`: every setting's families and their members;
+- `family_tuning.png/.pdf`;
+- `recommended_config.yaml`, `family_tuning_record.tsv`.
+
+Motifs with fewer than `--min-sites` (20) sites are clustered but not scored. If no setting meets both criteria the
+log says so and the least-bad one is recommended.
+
+**Co-occupancy modules (default) or merging.**
+- **Modules** (`family_cooccupancy_mode: modules`, default): step 05 groups the final families by where their sites
+  fall, without merging anything:
+  - `module_id`, `module_size` and `module_families` in `table02_repeat_likeness`;
+  - every pair in `table02d_family_modules`;
+  - Figure 17.
+
+  A module records that families occur at the same places (for example neighbouring pieces of one satellite
+  monomer); the families are still analysed separately.
+- **Merge** (`family_cooccupancy_mode: merge`, the earlier behaviour): step 04 merges Tomtom families whose sites
+  coincide. Setup warns that this joins motifs that do not look alike.
+
+Similarity, for either mode:
+- A site of A coincides with B when it overlaps a B site by at least `family_cooccupancy_overlap` (default 0.5) of
+  the shorter motif, strand ignored.
+- For each pair, `mutual` is the smaller and `containment` the larger of "share of A's sites on a B site" and "share
+  of B's sites on an A site".
+- The similarity is `containment` when `containment` ≥ `family_cooccupancy_containment` (0.85) and `mutual` ≥
+  `family_cooccupancy_floor` (0.5); otherwise it is `mutual`.
+- Groups are made by average linkage while the average similarity is at least `family_cooccupancy_min` (0.7;
+  `null` turns modules or merging off).
+- Families with fewer than 20 sites are not compared.
+
+To see what a threshold does on a finished run (read only): `python3 bin/cooccupancy.py assess --crossrun <outdir> --show 0.7`.
 
 Motif families enter the Q5 models if they are detected anywhere or found de novo in at least `q5_min_denovo_samples` samples, capped at the `q5_max_motif_features` most variable.
 
@@ -460,5 +546,8 @@ Outputs go to `<outdir>/extra/oligo_activation/` (or `--out`):
 bash tests/run_test.sh /tmp/crossrun_test
 ```
 
-This builds a synthetic genome with planted satellites, a CENP-B-box array, and ETS sites, plus 10 fake pipeline runs. Satellite enrichment rises with time in the WT-construct series only. The whole bundle then runs on it, with stub `fimo`/`tomtom`/`sea` that do exact consensus matching. The stubs exercise the plumbing only; they are not substitutes for MEME Suite. Before the main run it runs the bin-size tuning at test scale (chromosomes chr1–chr2, sizes 50–1000 bp) and then checks the bin table (coverage halves add up, unique ≤ all, GC in 0–1, CenSat bins classed), the tuning record, the drift check and the Stage 0 design tables. `tests/test_retention.R` checks the tuning measure on a planted 400 bp signal. `bash tests/test_oligo_activation.sh [dir]` tests `extra/oligo_activation/` on synthetic plates and oligos
+This builds a synthetic genome with planted satellites, a CENP-B-box array, and ETS sites, plus 10 fake pipeline runs. Satellite enrichment rises with time in the WT-construct series only. The whole bundle then runs on it, with stub `fimo`/`tomtom`/`sea` that do exact consensus matching. The stubs exercise the plumbing only; they are not substitutes for MEME Suite. Before the main run it runs the bin-size tuning at test scale (chromosomes chr1–chr2, sizes 50–1000 bp) and then checks the bin table (coverage halves add up, unique ≤ all, GC in 0–1, CenSat bins classed), the tuning record, the drift check and the Stage 0 design tables. `tests/test_retention.R` checks the tuning measure on a planted 400 bp signal. `tests/test_family_clustering.R` checks the family rules (complete linkage, overlap and information gates).
+`bash tests/test_family_tuning.sh [dir]` runs the family tuning on a synthetic run with a known answer:
+frame-shifted copies of one motif, two neighbouring pieces of a tandem repeat, and a degenerate motif. It needs the
+real MEME Suite `tomtom`/`fimo`. `bash tests/test_oligo_activation.sh [dir]` tests `extra/oligo_activation/` on synthetic plates and oligos
 with a planted motif effect. It needs the real MEME Suite `fimo` (crossrun environment), not the stubs.

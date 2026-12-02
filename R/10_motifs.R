@@ -2,7 +2,7 @@
 ## Q1: How often does each motif occur per sample, and does it look like a repeat?
 ## Tables:  table01_master_motifs, table01b_motif_family_members, table02_motif_prevalence (long),
 ##          table02_motif_prevalence_matrix, table02_repeat_likeness, table02c_dfam_matches
-## Figures: fig01_motif_prevalence_heatmap, fig02_repeat_likeness_scatter, fig03_motif_spacing
+## Figures: fig01_motif_prevalence_heatmap, fig02_repeat_likeness_scatter, fig03_motif_spacing, fig17_family_modules
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
 suppressPackageStartupMessages(library(pheatmap))
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "motif_stats.R"))
@@ -36,6 +36,14 @@ master <- merge(master, S[, .SD, .SDcols = intersect(names(S), c("sample_id", cf
 setcolorder(master, c("family_id", "sample_id", "motif_uid"))
 setorder(master, family_id, sample_id)
 wt(master, cfg, "table01_master_motifs")
+## motifs dropped before clustering by motifs.family_min_informative_cols (step 04)
+dropped_f <- file.path(cfg$work, "motifs", "dropped_low_information.tsv")
+dropped <- if (file.exists(dropped_f)) fread(dropped_f) else data.table()
+if (nrow(dropped)) {
+  wt(dropped, cfg, "table01c_dropped_motifs")
+  msg(nrow(dropped), " de novo motif(s) dropped before family clustering (fewer than ",
+      mc$family_min_informative_cols %||% 8, " informative columns): tables/table01c_dropped_motifs.tsv")
+} else unlink(file.path(cfg$tables, "table01c_dropped_motifs.tsv"))
 if (!is.null(info) && any(info$known_db_used == FALSE & info$status == "ok"))
   msg("NOTE: ", sum(info$known_db_used == FALSE & info$status == "ok"),
       " XSTREME runs had no known-motif DB; their sim_motif columns are empty (Tomtom here fills the gap)")
@@ -220,6 +228,14 @@ t2[, flag := fifelse(!is.na(pct_sites_in_repeats) & pct_sites_in_repeats >= thr_
              fifelse(!is.na(pct_sites_in_repeats) & pct_sites_in_repeats >= thr_rep, "repeat-embedded",
              fifelse(tandem_evidence | trimer_diversity < 0.5, "low-complexity / periodic", "TF-like")))]
 setorder(t2, -samples_detected, -samples_discovered_denovo, -median_pct_peaks)
+## co-occupancy modules (step 05, motifs.family_cooccupancy_mode: modules): families grouped, not merged
+mods_f <- file.path(cfg$work, "motifs", "family_modules.tsv")
+mods <- if (file.exists(mods_f)) fread(mods_f, na.strings = "NA") else NULL
+if (!is.null(mods)) {
+  t2 <- merge(t2, mods[, .(family_id, module_id, module_size, module_families)], by = "family_id", all.x = TRUE)
+  mp <- fread(file.path(cfg$work, "motifs", "family_module_pairs.tsv"))
+  wt(mp, cfg, "table02d_family_modules")
+} else unlink(file.path(cfg$tables, "table02d_family_modules.tsv"))
 wt(t2, cfg, "table02_repeat_likeness")
 
 ## ---------------- figures ---------------------------------------------------------------------------
@@ -283,4 +299,26 @@ if (nrow(per3)) {
                  if (wide3) sprintf("Spacing measured in wider windows than the motif scan: each peak extended to at least summit +/- %s bp, overlapping windows merged (motifs.spacing_flank), spacings up to %s bp. Sites far from the summit can lie in unbound flanking DNA, so these spacings describe the sequence around peaks (e.g. a repeat's period), not bound sites.",
                                     spacing_flank, mc$spacing_max %||% 400)
                  else sprintf("Spacing measured inside the scanned windows; spacings longer than the windows cannot occur (set motifs.spacing_flank to measure them in wider windows).")))
+}
+
+## ---------------- Figure 17: co-occupancy modules of the families --------------------------------------
+if (!is.null(mods) && exists("mp") && nrow(mp)) {
+  cmp <- mods[compared == TRUE]
+  ord <- cmp[order(module_size * -1, module_id, family_id), family_id]
+  m <- rbind(mp[, .(a = family_a, b = family_b, similarity)], mp[, .(a = family_b, b = family_a, similarity)],
+             data.table(a = ord, b = ord, similarity = NA_real_))
+  m <- m[a %in% ord & b %in% ord]
+  lab <- setNames(paste(cmp$family_id, ifelse(is.na(cmp$module_id), "", paste0("[", cmp$module_id, "]"))), cmp$family_id)
+  m[, `:=`(a = factor(lab[a], levels = lab[ord]), b = factor(lab[b], levels = rev(lab[ord])))]
+  p17 <- ggplot(m, aes(a, b, fill = similarity)) + geom_tile() +
+    scale_fill_gradient(low = "white", high = "#B2182B", limits = c(0, 1), na.value = "grey85",
+                        name = "site\nco-occupancy") +
+    labs(x = NULL, y = NULL) + theme_minimal(base_size = 8) +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5), panel.grid = element_blank())
+  sz <- max(5, 2 + 0.16 * length(ord))
+  save_plot(p17, cfg, "fig17_family_modules", sz + 1.2, sz)
+  thr17 <- mc$family_cooccupancy_min
+  fig_note(cfg, "fig17_family_modules",
+           sprintf("%d families with enough sites to compare, in %d modules (%d with more than one family); module = average site co-occupancy >= %s. Families are not merged; families outside every comparison (too few sites) are not shown.",
+                   length(ord), uniqueN(cmp$module_id), cmp[, uniqueN(family_id), by = module_id][V1 > 1, .N], thr17))
 }

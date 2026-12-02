@@ -529,3 +529,25 @@ models_similarity_ceilings	status	used, or left out of scaled similarity, PERMAN
 models_similarity_permanova	n_samples	Samples in the test (those with a usable ceiling).
 models_similarity_icc	n_samples	Samples in the test (those with a usable ceiling).
 models_similarity_ceilings	n_bins	Bins in the comparison (passing the filters in every sample; at most binding_models.similarity_max_bins).
+table01c_dropped_motifs	_table_	De novo motifs dropped before family clustering because they have fewer than motifs.family_min_informative_cols informative columns (most likely base >= motifs.family_informative_col_prob). They remain in xstreme_motifs.
+table01c_dropped_motifs	width	Motif width (columns).
+table01c_dropped_motifs	informative_cols	Columns whose most likely base has probability >= motifs.family_informative_col_prob.
+table01c_dropped_motifs	total_ic	Information content summed over columns (bits, against the MEME file's background).
+table01c_dropped_motifs	mean_ic	Information content per column (bits).
+table02_repeat_likeness	module_id	Co-occupancy module (step 05, motifs.family_cooccupancy_mode: modules): families whose sites coincide, grouped without merging. NA: too few sites to compare.
+table02_repeat_likeness	module_size	Number of families in the module.
+table02_repeat_likeness	module_families	Families in the module.
+table02d_family_modules	_table_	Site co-occupancy between every pair of compared motif families (the basis of the modules in table02_repeat_likeness and Figure 17).
+table02d_family_modules	family_a	First family.
+table02d_family_modules	family_b	Second family.
+table02d_family_modules	width_a	Median site width of family_a (bp).
+table02d_family_modules	width_b	Median site width of family_b (bp).
+table02d_family_modules	n_sites_a	Distinct sites of family_a in the peak windows of all samples.
+table02d_family_modules	n_sites_b	Distinct sites of family_b.
+table02d_family_modules	min_overlap_bp	Overlap needed for two sites to coincide (motifs.family_cooccupancy_overlap x the shorter width).
+table02d_family_modules	frac_a_in_b	Share of family_a's sites that coincide with a family_b site.
+table02d_family_modules	frac_b_in_a	Share of family_b's sites that coincide with a family_a site.
+table02d_family_modules	mutual	The smaller of the two shares.
+table02d_family_modules	containment	The larger of the two shares.
+table02d_family_modules	similarity	Value used for the modules: containment when containment >= motifs.family_cooccupancy_containment and mutual >= motifs.family_cooccupancy_floor, otherwise mutual.
+table02d_family_modules	rule	Which of the two was used.

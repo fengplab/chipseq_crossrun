@@ -464,6 +464,8 @@ def main():
         "FAMILY_COOCC_CONTAINMENT": 0 if mot.get("family_cooccupancy_containment", 0.85) is None
                                     else mot.get("family_cooccupancy_containment", 0.85),
         "FAMILY_COOCC_FLOOR": mot.get("family_cooccupancy_floor", 0.5),
+        "FAMILY_COOCC_MODE": mot.get("family_cooccupancy_mode", "modules"),
+        "FAMILY_TOMTOM_DIST": mot.get("family_tomtom_dist", "pearson"),
         "KNOWN_EVALUE": mot.get("known_evalue", 0.05),
         "SEA_CONTROL": mot.get("sea_control", "shuffled"),
         "SPACING_MAX": mot.get("spacing_max", 400),
@@ -589,6 +591,32 @@ def main():
             die(f"motifs.{key} must be a number between 0 and 1" + (" (or null for off)" if "containment" in key else ""))
         if not 0 <= v <= 1:
             die(f"motifs.{key} must be between 0 and 1")
+    if env["FAMILY_COOCC_MODE"] not in ("modules", "merge"):
+        die("motifs.family_cooccupancy_mode must be modules (report co-occupancy groups of the families, merge "
+            "nothing) or merge (merge Tomtom families whose sites coincide)")
+    # family clustering (R/family_clustering.R; tune with tune/tune_families.sh after step 02)
+    # Tomtom 5.5.9 -dist choices (tomtom usage text)
+    if env["FAMILY_TOMTOM_DIST"] not in ("allr", "ed", "kullback", "pearson", "sandelin", "blic1", "blic5", "llr1", "llr5"):
+        die(f"motifs.family_tomtom_dist must be a Tomtom -dist value (allr, ed, kullback, pearson, sandelin, blic1, "
+            f"blic5, llr1, llr5), not {env['FAMILY_TOMTOM_DIST']!r}")
+    if mot.get("family_linkage", "complete") not in ("complete", "average", "single"):
+        die("motifs.family_linkage must be complete, average or single")
+    for key, lo, hi, dflt in (("family_min_overlap_frac", 0.0, 1.0, 0.5), ("family_informative_col_prob", 0.25, 1.0, 0.6),
+                              ("family_evalue", 0.0, None, 0.05), ("family_cut_height", 0.0, 1.0, 0.5)):
+        v = mot.get(key, dflt)
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            die(f"motifs.{key} must be a number")
+        if not (v > lo if key in ("family_evalue", "family_cut_height") else v >= lo) or (hi is not None and v > hi):
+            die(f"motifs.{key} must be {'above' if key in ('family_evalue', 'family_cut_height') else 'at least'} {lo:g}"
+                + (f" and at most {hi:g}" if hi is not None else ""))
+    v = mot.get("family_min_informative_cols", 8)
+    if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+        die("motifs.family_min_informative_cols must be a whole number >= 0 (0 = keep every motif)")
+    if mot.get("family_cooccupancy_min") is not None and env["FAMILY_COOCC_MODE"] == "merge":
+        warn("motifs.family_cooccupancy_mode is merge: Tomtom families whose sites coincide are merged, which joins "
+             "motifs that do not look alike (e.g. neighbouring pieces of one repeat). Use modules to keep them apart.")
     # motifs.spacing_max / spacing_flank: site spacing is measured inside the scanned windows, so the windows must be
     # long enough to hold two sites spacing_max apart. spacing_flank (null = off) adds a separate scan of wider
     # windows used only for spacing (Figure 3 and the *_wide columns of table02_repeat_likeness).

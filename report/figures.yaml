@@ -6,7 +6,7 @@ sections:
   - title: "Sample overview: peaks and read distribution"
     figures: [pk01, pk02, pk03, pk04, pk05]
   - title: "Motif content (Q1)"
-    figures: [fig01, fig02, fig03]
+    figures: [fig01, fig02, fig03, fig17]
   - title: "Repeats, centromeres and satellites (Q2)"
     figures: [fig04, fig05, fig06, fig07]
   - title: "Similarity to known DNA-binding-protein motifs (Q3)"
@@ -141,6 +141,19 @@ figures:
     abbreviations:
       IQR: "interquartile range"
       TF: "transcription factor"
+
+  fig17:
+    title: "Motif families grouped by where their sites fall"
+    meaning: >
+      Each motif family holds only motifs that are the same motif up to a shift or reverse complement, so pieces of
+      one repeat that look nothing alike stay in separate families. This figure shows which families nevertheless
+      occur at the same places: two families whose sites overlap in most peaks form a module. A module is an
+      observation about co-occurrence (for example neighbouring pieces of one satellite monomer, or two motifs of
+      one regulatory element), not evidence that the motifs are the same; the families are analysed separately.
+    axes:
+      - "Rows and columns: motif families (ID and [module]), ordered by module."
+      - "Colour: site co-occupancy of the two families (share of sites overlapping a site of the other by at least motifs.family_cooccupancy_overlap of the shorter motif; the containment rule of motifs.family_cooccupancy_containment applies). Grey: the family itself."
+    abbreviations: {}
 
   fig03:
     title: "Spacing between neighbouring motif sites"
