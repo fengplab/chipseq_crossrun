@@ -9,6 +9,7 @@ dependencies:
   - matplotlib            # bin/plot_family_logos.py; UNVERIFIED: version not pinned
   - logomaker             # bin/plot_family_logos.py (bioconda/conda-forge); UNVERIFIED: channel and version not checked from the build session
   - pandas                # bin table (bin/bin_table.py); UNVERIFIED: version not pinned, resolve on the cluster and record it
+  - openpyxl              # extra/oligo_activation/tidy_qpcr.py (reads CFX .xlsx exports, writes the workbook); conda-forge, 3.1.5 tested
   - meme=5.5.9            # same version the pipeline uses (fimo, tomtom, sea)
   - bedtools>=2.30
   - samtools

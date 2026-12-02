@@ -171,7 +171,9 @@ table02_repeat_likeness	mean_sites_per_hit_peak	Mean sites per occupied peak, po
 table02_repeat_likeness	max_sites_in_one_peak	Largest number of sites in any single peak of any sample.
 table02_repeat_likeness	spacing_mode	Most common distance (bp) between adjacent same-strand sites in a peak.
 table02_repeat_likeness	spacing_mode_frac	Fraction of adjacent-site pairs at spacing_mode.
-table02_repeat_likeness	periodic_frac	Fraction of adjacent-site pairs at spacing_mode, a multiple of it, or +/- 1 bp of those (NA if spacing_mode < 3).
+table02_repeat_likeness	periodic_frac	Fraction of adjacent-site pairs at spacing_mode, a multiple of it, or +/- 1 bp of those (NA if spacing_mode < 3). Compare with periodic_chance: for small modes it is high by chance alone.
+table02_repeat_likeness	periodic_chance	periodic_frac expected by chance: the share of all spacings 2..(largest observed) that are within +/- 1 bp of a multiple of spacing_mode (about 3 / spacing_mode).
+table02_repeat_likeness	periodic_excess	Periodicity above chance: (periodic_frac - periodic_chance) / (1 - periodic_chance); 0 = chance, 1 = every pair periodic. Used for tandem_evidence (motifs.repeat_min_periodic_excess).
 table02_repeat_likeness	n_spacings	Number of adjacent same-strand site pairs, pooled over samples.
 table02_repeat_likeness	total_sites	Total sites of the family over all samples.
 table02_repeat_likeness	pct_sites_in_repeatmasker	Percentage of the family's sites whose midpoint lies in a RepeatMasker element.
@@ -179,11 +181,33 @@ table02_repeat_likeness	pct_sites_in_censat	Percentage of the family's sites who
 table02_repeat_likeness	top_repeat_label	Annotation class containing the most sites (feature set:class).
 table02_repeat_likeness	pct_sites_top_label	Percentage of the family's sites in top_repeat_label.
 table02_repeat_likeness	pct_sites_in_repeats	Larger of pct_sites_in_repeatmasker and pct_sites_in_censat.
-table02_repeat_likeness	tandem_evidence	TRUE if mean sites per occupied peak >= repeat_min_sites_per_peak, or strong periodic spacing, or a self-periodic matrix.
+table02_repeat_likeness	tandem_evidence	TRUE if mean sites per occupied peak >= repeat_min_sites_per_peak, or periodic_excess >= repeat_min_periodic_excess (with >= 30 site pairs and >= 1.5 sites per occupied peak), or a self-periodic matrix. Uses the standard scan windows, not the *_wide columns.
 table02_repeat_likeness	flag	Repeat-likeness class: 'repeat (tandem)', 'repeat-embedded', 'low-complexity / periodic', or 'TF-like'.
 table02_repeat_likeness	repeat_consensus_hit	Repeat consensus sequence (repeat_consensus_fasta) best matched by the family.
 table02_repeat_likeness	repeat_consensus_p	FIMO p-value of that best match.
 table02_repeat_likeness	n_repeat_consensus_hit	Number of repeat consensus sequences with a match.
+table02_repeat_likeness	repeat_consensus_runner_up	Best-matched consensus sequence of a DIFFERENT repeat (variants differing by one trailing lowercase letter, e.g. ALR/ALRa/ALRb, count as the same repeat).
+table02_repeat_likeness	repeat_consensus_runner_up_p	FIMO p-value of repeat_consensus_runner_up.
+table02_repeat_likeness	repeat_consensus_gap_log10	log10(repeat_consensus_runner_up_p) - log10(repeat_consensus_p): orders of magnitude by which the best repeat beats every other repeat (NA if only one repeat matched).
+table02_repeat_likeness	repeat_consensus_identity	Repeat the family comes from: the repeat of repeat_consensus_hit when repeat_consensus_gap_log10 >= motifs.repeat_consensus_min_gap (or only one repeat matched), otherwise 'ambiguous'.
+table02_repeat_likeness	re:^(.+)_wide$	As {1}, but measured in the wider spacing windows (each peak extended to at least summit +/- motifs.spacing_flank, overlapping windows merged). Present only when motifs.spacing_flank is set; drives Figure 3.
+table02c_dfam_matches	_table_	Every match of a motif family to a repeat consensus sequence (repeat_consensus_fasta), best position per family x sequence. Written only when repeat_consensus_fasta is set.
+table02c_dfam_matches	dfam_sequence	Repeat consensus sequence name (name#class).
+table02c_dfam_matches	best_p	FIMO p-value of the family's best match in this consensus sequence.
+table02c_dfam_matches	q_bh_pair	BH over the best match of every family x consensus pair. Anti-conservative (only matches passing fimo_thresh are corrected) and passes nearly every row: use best_p and repeat_consensus_gap_log10 (table02) to judge identity.
+table02c_dfam_matches	q_bh_match	BH over every reported positional match; same caveat as q_bh_pair.
+table02c_dfam_matches	fimo_q	FIMO's own q-value (empty: fimo --text computes none).
+table02c_dfam_matches	n_matches_in_sequence	Number of positional matches of the family in this consensus sequence.
+table02c_dfam_matches	start	Start of the best match in the consensus sequence (1-based, FIMO).
+table02c_dfam_matches	stop	End of the best match in the consensus sequence (1-based, inclusive, FIMO).
+table02c_dfam_matches	strand	Strand of the best match.
+table02c_dfam_matches	score	FIMO log-odds score of the best match.
+table02c_dfam_matches	n_pairs_corrected	Number of family x sequence pairs in the q_bh_pair correction.
+table02c_dfam_matches	n_matches_corrected	Number of positional matches in the q_bh_match correction.
+table02c_dfam_matches	fimo_thresh	FIMO p-value threshold of the scan (motifs.fimo_thresh).
+table02c_dfam_matches	correction	Scope of the BH correction.
+table02c_dfam_matches	rank_in_family	Rank of this consensus sequence among the family's matches (1 = best).
+table02c_dfam_matches	repeat_type	Repeat the consensus sequence belongs to: its name without one trailing lowercase variant letter (ALRa -> ALR).
 table02_motif_prevalence_matrix	@sample	% of this sample's peaks containing at least one site of the family.
 table03_repeat_enrichment	observed	Number of the sample's peaks in the class (overlap rule from config: peak midpoint inside a feature, or >= overlap_fraction of the peak).
 table03_repeat_enrichment	expected	Mean number of overlapping peaks over all shuffles (null expectation).

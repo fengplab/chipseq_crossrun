@@ -7,6 +7,8 @@
 ##   --samples a,b,c   only these samples (default: all)
 ##   --by-sample       one panel per sample instead of pooling samples
 ##   --max-bp N        x-axis limit in bp (default: motifs.spacing_max used in step 05, usually 400)
+##   --set S           wide = spacing from the wider spacing windows (motifs.spacing_flank), standard = from the
+##                     motif-scan windows; default: wide when step 05 wrote it, otherwise standard
 ##   --min-bp N        smallest spacing shown (default 2, as in Figure 3)
 ##   --period          dashed lines at the most common spacing and its multiples
 ##   --out FILE        output file; .png, .pdf or .svg (default: <outdir>/figures/spacing_<families>.png)
@@ -15,7 +17,8 @@
 ## Example:
 ##   Rscript R/plot_spacing.R crossrun_out_human_broad F001 --period --max-bp 60
 ##   Rscript R/plot_spacing.R crossrun_out_human_broad F001,F015 --by-sample --samples THP1_HSV1_1h_IP-cGAS,THP1_HSV1_8h_IP-cGAS
-## Reads work/scan/<sample>.peaks.spacing.tsv (step 05) and work/motifs/family_rep_features.tsv (step 04).
+## Reads work/scan/<sample>.wide.spacing.tsv or <sample>.peaks.spacing.tsv (step 05) and
+## work/motifs/family_rep_features.tsv (step 04).
 suppressPackageStartupMessages({ library(data.table); library(ggplot2) })
 
 a <- commandArgs(trailingOnly = TRUE)
@@ -31,8 +34,14 @@ min_bp <- as.numeric(opt("--min-bp", 2)); max_bp <- opt("--max-bp"); if (!is.nul
 by_sample <- flag("--by-sample")
 
 scan_dir <- file.path(outdir, "work", "scan")
-files <- list.files(scan_dir, "\\.peaks\\.spacing\\.tsv$", full.names = TRUE)
-if (!length(files)) stop("no spacing files in ", scan_dir, " (run step 05 first, or check the output folder)")
+wide_files <- list.files(scan_dir, "\\.wide\\.spacing\\.tsv$", full.names = TRUE)
+set <- opt("--set", if (length(wide_files)) "wide" else "standard")
+if (!set %in% c("wide", "standard")) stop("--set must be wide or standard")
+files <- if (set == "wide") wide_files else list.files(scan_dir, "\\.peaks\\.spacing\\.tsv$", full.names = TRUE)
+if (!length(files)) stop("no ", set, " spacing files in ", scan_dir,
+                         if (set == "wide") " (set motifs.spacing_flank and rerun step 05, or use --set standard)"
+                         else " (run step 05 first, or check the output folder)")
+message("spacing from the ", set, " windows (", length(files), " samples)")
 sp <- rbindlist(lapply(files, fread), fill = TRUE)
 if (!nrow(sp)) stop("the spacing files are empty")
 miss <- setdiff(fams, unique(sp$family_id))
@@ -61,7 +70,7 @@ p <- ggplot(d, aes(spacing, n)) + geom_col(width = 1, fill = "#2a78d6") +
   labs(x = "Distance between adjacent same-strand sites (bp)", y = "Site pairs",
        title = "Motif site spacing",
        subtitle = sprintf("%s; %s", if (by_sample) "per sample" else sprintf("summed over %d samples", uniqueN(sp$sample_id)),
-                          "peaks only")) +
+                          if (set == "wide") "wide spacing windows around peaks" else "motif-scan windows (peaks only)")) +
   coord_cartesian(xlim = c(max(0, min_bp - 1), xm + 0.5)) +
   scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
   theme_bw(11) + theme(panel.grid.minor = element_blank(), strip.text = element_text(size = 9))

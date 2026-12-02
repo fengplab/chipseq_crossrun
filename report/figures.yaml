@@ -145,10 +145,12 @@ figures:
   fig03:
     title: "Spacing between neighbouring motif sites"
     meaning: >
-      For each motif family, the distance between adjacent same-strand sites inside the same peak. Tandem
+      For each motif family, the distance between adjacent same-strand sites inside the same window. Tandem
       repeats produce sharp peaks at the repeat period (for example 5 bp for (ATTCC)n human satellite 2/3,
       about 171 bp for alpha-satellite) and at multiples of it; isolated binding sites give a flat,
-      scattered distribution.
+      scattered distribution. No spacing can be longer than the window it is measured in: when
+      motifs.spacing_flank is set, spacing comes from a separate scan of wider windows around the peaks
+      (see the note below the figure), which can include unbound flanking DNA.
     axes:
       - "Panels: motif families (ID and consensus), up to the top 20 ranked by strength of periodicity."
       - "x-axis: distance between the starts of adjacent same-strand sites (bp)."

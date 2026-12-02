@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Step 05: scan every sample with every motif family, and compare with known motifs.
 #   work/scan/<s>.peaks.summary.tsv / .background.summary.tsv   prevalence in peaks vs genomic background
-#   work/scan/<s>.peaks.spacing.tsv                              inter-site spacing histogram
+#   work/scan/<s>.peaks.spacing.tsv                              inter-site spacing histogram (standard windows)
+#   work/scan/<s>.wide.spacing.tsv, <s>.wide.bed                 spacing in wider windows (motifs.spacing_flank only)
 #   work/scan/<s>.peaks.sites.bed.gz                             genomic motif sites
 #   work/scan/<s>.site_labels.tsv                                motif sites falling in repeat/censat labels
 #   work/scan/<s>.family_sea.tsv                                 SEA of every family vs shuffled peak sequences
@@ -39,6 +40,41 @@ scan_sample() {
                     --families "$FEAT" --spacing-max "$SPACING_MAX" --out "$o.$set"
         done
         printf "%s\n" "$SCAN_VERSION" > "$o.scan_version"
+    fi
+    # Wide-window spacing scan (motifs.spacing_flank set): a separate FIMO scan of wider windows, used ONLY for site
+    # spacing (Figure 3, *_wide columns of table02). Prevalence, sites, SEA and the models keep the standard windows.
+    if [[ -n "$SPACING_FLANK" ]]; then
+        local w="$o.wide" b5="$WORK/peaks/$1.bed5"
+        local wstamp="v=$SCAN_VERSION;flank=$SPACING_FLANK;spacing_max=$SPACING_MAX"
+        if [[ ! -s "$w.spacing.tsv" || "$REPS" -nt "$w.spacing.tsv" || "$b5" -nt "$w.spacing.tsv"
+              || "$(cat "$w.stamp" 2>/dev/null)" != "$wstamp" ]]; then
+            rm -f "$w.stamp"
+            # Window = the peak, extended to at least summit +/- spacing_flank (bed5 column 5 = summit as an absolute
+            # 0-based position, or the peak midpoint when the peak file has no summit). Everything here is BED
+            # (0-based, half-open) on both sides, so no coordinate conversion is applied; _clip trims to contig ends.
+            # Overlapping or touching windows of one sample are merged, so a site pair is never counted twice.
+            awk -v f="$SPACING_FLANK" 'BEGIN{FS=OFS="\t"} {
+                    st = $5 - f; if (st > $2) st = $2; if (st < 0) st = 0
+                    en = $5 + f; if (en < $3) en = $3
+                    print $1, st, en }' "$b5" \
+                | _clip | sort -k1,1 -k2,2n | bedtools merge -i stdin \
+                | awk -v s="$1" 'BEGIN{FS=OFS="\t"} { print $1, $2, $3, s "|wide_" NR }' > "$w.bed.tmp"
+            local n_pk n_w
+            n_pk=$(wc -l < "$b5"); n_w=$(wc -l < "$w.bed.tmp")
+            if (( n_pk > 0 && n_w == 0 )); then
+                log "ERROR: $1: $n_pk peaks gave no wide spacing windows"; return 1
+            fi
+            getfasta_canonical "$w.bed.tmp" "$w.fa.tmp"
+            local pgcw; pgcw=$(pgc_flag fimo)
+            # shellcheck disable=SC2086
+            $MEME_PREFIX fimo --text --skip-matched-sequence $pgcw --verbosity 1 --thresh "$FIMO_THRESH" "$REPS" "$w.fa.tmp" \
+                | python3 "$ROOT/bin/summarize_fimo.py" --sample "$1" --set peaks --spacing-only --scan-bed "$w.bed.tmp" \
+                    --families "$FEAT" --spacing-max "$SPACING_MAX" --out "$w"
+            mv "$w.bed.tmp" "$w.bed"
+            rm -f "$w.fa.tmp"
+            printf "%s\n" "$wstamp" > "$w.stamp"
+            log "wide spacing windows: $1: $n_pk peaks -> $n_w merged windows (summit +/- $SPACING_FLANK bp)"
+        fi
     fi
     # Family representatives vs shuffled copies of the same peaks (SEA's default control, the same kind of
     # control XSTREME used to discover the motifs). --thresh 1e6 reports every family, significant or not.
@@ -88,6 +124,16 @@ scan_sample() {
 export -f scan_sample
 export ROOT REPS FEAT
 genome_file >/dev/null
+if [[ -n "$SPACING_FLANK" ]]; then
+    # the wide windows must hold two sites spacing_max apart: window >= 2 x flank, site pair needs spacing + motif width
+    max_w=$(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "width") c = i; next } $c + 0 > m { m = $c + 0 } END { print m + 0 }' "$FEAT")
+    if (( 2 * SPACING_FLANK < SPACING_MAX + max_w )); then
+        log "NOTE: spacing windows are at least $((2 * SPACING_FLANK)) bp, but spacing_max ($SPACING_MAX) plus the longest family motif ($max_w bp) is $((SPACING_MAX + max_w)) bp: spacings near spacing_max can only come from wider peaks"
+    fi
+else
+    # off: remove wide-window results of an earlier run so they cannot be mistaken for current ones
+    rm -f "$WORK"/scan/*.wide.spacing.tsv "$WORK"/scan/*.wide.bed "$WORK"/scan/*.wide.stamp
+fi
 # Known-motif results are cached; invalidate them when the databases change (path or content)
 DB_SIG=""
 if [[ -n "$KNOWN_DBS" ]]; then

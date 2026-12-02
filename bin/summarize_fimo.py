@@ -7,6 +7,9 @@ Outputs (prefix = --out):
   <out>.spacing.tsv   sample_id family_id spacing n      (peaks set only; same-strand adjacent sites)
   <out>.sites.bed.gz  chrom start end family_id peak_id strand   (peaks set only; genomic coordinates)
 
+With --spacing-only (peaks set only) just <out>.spacing.tsv is written: used for the separate wide-window
+spacing scan (motifs.spacing_flank), so the standard summary and sites files are never overwritten.
+
 Sites of one motif with identical start/stop on opposite strands (palindromes) are counted once.
 
 Usage: fimo --text ... | summarize_fimo.py --sample S --set peaks|background --scan-bed S.scan.bed \
@@ -14,6 +17,7 @@ Usage: fimo --text ... | summarize_fimo.py --sample S --set peaks|background --s
 """
 import argparse
 import gzip
+import os
 import sys
 from collections import Counter, defaultdict
 
@@ -24,7 +28,11 @@ ap.add_argument("--scan-bed", required=True)
 ap.add_argument("--families", required=True)
 ap.add_argument("--spacing-max", type=int, default=400)
 ap.add_argument("--out", required=True)
+ap.add_argument("--spacing-only", action="store_true",
+                help="write only <out>.spacing.tsv (requires --set peaks)")
 a = ap.parse_args()
+if a.spacing_only and a.set != "peaks":
+    sys.exit("[summarize_fimo] ERROR: --spacing-only needs --set peaks (spacing is recorded for peaks only)")
 
 coords = {}
 with open(a.scan_bed) as fh:
@@ -37,7 +45,7 @@ families = [l.split("\t")[0] for l in open(a.families).read().splitlines()[1:] i
 peaks = a.set == "peaks"
 summary = {}
 spacing = defaultdict(Counter)
-bed = gzip.open(a.out + ".sites.bed.gz", "wt") if peaks else None
+bed = gzip.open(a.out + ".sites.bed.gz", "wt") if peaks and not a.spacing_only else None
 
 
 def flush(fam, per_seq):
@@ -57,7 +65,7 @@ def flush(fam, per_seq):
         by_strand = defaultdict(list)
         for (st, sp), strand in uniq.items():
             by_strand[strand].append(st)
-            if chrom is not None:
+            if chrom is not None and bed is not None:
                 bed.write(f"{chrom}\t{off + st - 1}\t{off + sp}\t{fam}\t{seq}\t{strand}\n")
         for pos in by_strand.values():
             pos.sort()
@@ -107,14 +115,17 @@ if seen_bad and len(seen_bad) > 0.05 * (len(seen_ok) + len(seen_bad)):
 if bed:
     bed.close()
 
-with open(a.out + ".summary.tsv", "w") as fh:
-    fh.write("sample_id\tset\tfamily_id\tn_seqs\tn_seqs_hit\tn_sites\tmax_sites_per_seq\n")
-    for fam in families:
-        h, s, m = summary.get(fam, (0, 0, 0))
-        fh.write(f"{a.sample}\t{a.set}\t{fam}\t{n_seqs}\t{h}\t{s}\t{m}\n")
+if not a.spacing_only:
+    with open(a.out + ".summary.tsv", "w") as fh:
+        fh.write("sample_id\tset\tfamily_id\tn_seqs\tn_seqs_hit\tn_sites\tmax_sites_per_seq\n")
+        for fam in families:
+            h, s, m = summary.get(fam, (0, 0, 0))
+            fh.write(f"{a.sample}\t{a.set}\t{fam}\t{n_seqs}\t{h}\t{s}\t{m}\n")
 if peaks:
-    with open(a.out + ".spacing.tsv", "w") as fh:
+    # written to a temporary name and renamed, so an interrupted run never leaves a partial spacing file
+    with open(a.out + ".spacing.tsv.tmp", "w") as fh:
         fh.write("sample_id\tfamily_id\tspacing\tn\n")
         for fam, c in spacing.items():
             for d in sorted(c):
                 fh.write(f"{a.sample}\t{fam}\t{d}\t{c[d]}\n")
+    os.replace(a.out + ".spacing.tsv.tmp", a.out + ".spacing.tsv")

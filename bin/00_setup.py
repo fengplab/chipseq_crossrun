@@ -467,6 +467,7 @@ def main():
         "KNOWN_EVALUE": mot.get("known_evalue", 0.05),
         "SEA_CONTROL": mot.get("sea_control", "shuffled"),
         "SPACING_MAX": mot.get("spacing_max", 400),
+        "SPACING_FLANK": "" if mot.get("spacing_flank") is None else mot.get("spacing_flank"),
         "NULL_MODEL": rep.get("null_model", "uniform"),
         "GC_CANDIDATES": rep.get("gc_candidates", 10),
         "N_SHUFFLES": rep.get("n_shuffles", 100),
@@ -588,6 +589,36 @@ def main():
             die(f"motifs.{key} must be a number between 0 and 1" + (" (or null for off)" if "containment" in key else ""))
         if not 0 <= v <= 1:
             die(f"motifs.{key} must be between 0 and 1")
+    # motifs.spacing_max / spacing_flank: site spacing is measured inside the scanned windows, so the windows must be
+    # long enough to hold two sites spacing_max apart. spacing_flank (null = off) adds a separate scan of wider
+    # windows used only for spacing (Figure 3 and the *_wide columns of table02_repeat_likeness).
+    try:
+        smax = int(env["SPACING_MAX"])
+    except (TypeError, ValueError):
+        die("motifs.spacing_max must be a whole number of bp")
+    if smax < 2:
+        die("motifs.spacing_max must be at least 2 bp")
+    if env["SPACING_FLANK"] == "":
+        if env["SEQ_MODE"] == "summit" and smax > 2 * int(env["SUMMIT_FLANK"]):
+            warn(f"motifs.spacing_max is {smax} bp but the scanned windows are summit +/- {env['SUMMIT_FLANK']} bp "
+                 f"({2 * int(env['SUMMIT_FLANK'])} bp), so spacings above about {2 * int(env['SUMMIT_FLANK'])} bp "
+                 "cannot occur. Set motifs.spacing_flank to measure longer spacings in wider windows.")
+    else:
+        try:
+            sflank = int(env["SPACING_FLANK"])
+        except (TypeError, ValueError):
+            die("motifs.spacing_flank must be a whole number of bp (or null for off)")
+        if sflank < 1:
+            die("motifs.spacing_flank must be at least 1 bp (or null for off)")
+        if 2 * sflank < smax:
+            warn(f"motifs.spacing_flank {sflank} gives windows of at least {2 * sflank} bp, shorter than "
+                 f"motifs.spacing_max ({smax} bp): spacings near spacing_max will be rare or absent. "
+                 f"Use spacing_flank >= spacing_max / 2 plus the longest motif width.")
+        print(f"[setup] site spacing: measured in separate windows of peak + summit +/- {sflank} bp (merged where they "
+            f"overlap), up to {smax} bp; motif prevalence and sites still use the standard windows", file=sys.stderr)
+    if mot.get("repeat_min_periodic_frac") is not None and mot.get("repeat_min_periodic_excess") is None:
+        warn("motifs.repeat_min_periodic_frac is no longer used: periodicity is now compared with its chance level "
+             "(motifs.repeat_min_periodic_excess, default 0.3). Rename the key in your config to keep a custom value.")
     if env["QC_MAPPABILITY_BEDGRAPH"] and not os.path.exists(env["QC_MAPPABILITY_BEDGRAPH"]):
         die(f"qc.mappability_bedgraph not found: {env['QC_MAPPABILITY_BEDGRAPH']}")
     if env["NULL_MODEL"] not in ("uniform", "gc_matched"):

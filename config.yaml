@@ -144,10 +144,26 @@ motifs:
   detect_min_enrichment: 1.5
   q5_min_denovo_samples: 2       # families found de novo in >= this many samples enter the Q5 models even if never detected
   q5_max_motif_features: 40      # at most this many motif families (most variable) enter the Q5 models
-  spacing_max: 400               # max inter-site spacing recorded (bp)
+  spacing_max: 400               # max inter-site spacing recorded (bp). Spacing is measured between adjacent same-strand
+                                 # sites inside one scanned window, so it can never exceed the window length: with
+                                 # seq_mode summit the standard windows are 2 x summit_flank long.
+  spacing_flank: 350             # null = off. Otherwise site spacing (Figure 3, *_wide columns of table02_repeat_likeness,
+                                 # R/plot_spacing.R) is measured in a SEPARATE scan of wider windows: each peak extended to
+                                 # at least summit +/- spacing_flank, overlapping windows of one sample merged so no site
+                                 # pair is counted twice. Discovery, prevalence, sites, SEA and the models keep the standard
+                                 # windows. Sites in the wide windows can lie in unbound flanking DNA: the wide spacing
+                                 # describes the sequence around peaks (e.g. a repeat's period), not bound sites. Use
+                                 # >= spacing_max / 2 plus the longest motif width (350 reaches ~600 bp spacings).
   repeat_min_sites_per_peak: 3   # repeat-likeness flag thresholds
-  repeat_min_periodic_frac: 0.3
+  repeat_min_periodic_excess: 0.3  # tandem evidence from periodicity: periodic_frac (share of site pairs within +/- 1 bp of
+                                 # a multiple of the most common spacing) above its chance level, scaled as
+                                 # (periodic_frac - chance) / (1 - chance); chance = share of all spacings 2..max that
+                                 # satisfy the same rule (about 3 / spacing mode). Replaces repeat_min_periodic_frac.
   repeat_min_pct_sites_in_repeats: 50
+  repeat_consensus_min_gap: 2    # a family's repeat_consensus_identity is named only when its best repeat-consensus match
+                                 # (FIMO p) is at least this many orders of magnitude (log10) better than the best match
+                                 # to any OTHER repeat (variants differing by one trailing lowercase letter, e.g.
+                                 # ALR/ALRa/ALRb, count as one repeat). Otherwise identity = "ambiguous".
 
 # ---- Repeat / satellite enrichment --------------------------------------------------------------
 repeats:
@@ -169,6 +185,8 @@ qc:
   genmap_index: null             # reuse an existing GenMap index directory (built under work/qc otherwise)
   write_mappability_track: true  # write per-base mappability as a bedGraph (work/qc/) for genome browsers
   peak_score: signal             # signal (fold enrichment, col 7) | qvalue (-log10 q, col 9) | pvalue (col 8) | score (col 5)
+  score_rho_min_peaks: 10       # QC1: a sample x CenSat class needs this many peaks for its Spearman rho (score vs mappability)
+  score_rho_min_samples: 5      # QC1: a class needs this many samples with a rho to be tested across samples (Wilcoxon)
   insert_max: 1000               # ignore fragments longer than this (bp)
   insert_genome_fraction: 0.01   # fraction of all fragments sampled for the "outside CenSat" reference
   shape_min_reads: 10            # peaks need at least this many reads for the strand/stacking QC
@@ -182,7 +200,8 @@ bins:
   size: null                     # bp; null = take chosen_size from tuning_record. Setting it means the bin tuning is
                                  # decided: step 18 (level1_mode: slurm) submits the Level 1 array job itself, waits for
                                  # it and the run goes on to steps 19-22. A size from tuning_record alone does not do this.
-  tuning_record: null            # <tuning outdir>/bin_size.tsv written by tune/run_tuning.sh
+  tuning_record: null            # <tuning outdir>/bin_size.tsv written by tune/run_tuning.sh. Not needed when size is set:
+                                 # then it only feeds the step 16 drift check, and a missing file is a warning
   unique_mapq: 255               # reads at or above this MAPQ form the unique-only arm (Bowtie2 -k mode: 255 = placed uniquely)
   insert_max: 2000               # fragments longer than this are ignored (bp)
   mappability_bedgraph: null     # per-base mappability; default <outdir>/work/qc/mappability_k<k>.bedgraph.gz (step 14)

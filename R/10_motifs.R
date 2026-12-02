@@ -5,6 +5,7 @@
 ## Figures: fig01_motif_prevalence_heatmap, fig02_repeat_likeness_scatter, fig03_motif_spacing
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
 suppressPackageStartupMessages(library(pheatmap))
+source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "motif_stats.R"))
 cfg <- args_config()
 mc <- cfg$motifs
 S <- samples_dt(cfg)
@@ -94,14 +95,34 @@ wt(prev, cfg, "table02_motif_prevalence")
 wt(dcast(prev, family_id + pwm_consensus ~ sample_id, value.var = "pct_peaks"), cfg, "table02_motif_prevalence_matrix")
 
 ## ---------------- repeat-likeness (Table 2) ----------------------------------------------------------
-sp <- rbindlist(lapply(list.files(file.path(cfg$work, "scan"), "\\.peaks\\.spacing\\.tsv$", full.names = TRUE), rd))
-per <- if (nrow(sp)) sp[spacing >= 2, .(n = sum(n)), by = .(family_id, spacing)] else data.table(family_id = character(), spacing = integer(), n = numeric())
-spacing_stats <- per[, {
-  mode <- spacing[which.max(n)]
-  tot <- sum(n)
-  pf <- if (mode >= 3) sum(n[(spacing %% mode) %in% c(0, 1, mode - 1)]) / tot else NA_real_
-  .(spacing_mode = mode, spacing_mode_frac = max(n) / tot, periodic_frac = pf, n_spacings = tot)
-}, by = family_id]
+## Site spacing: distance between adjacent same-strand sites of one family inside one scanned window; summarised by
+## spacing_summary() in R/motif_stats.R (periodic_frac is compared with its chance level there: periodic_excess).
+read_spacing <- function(pattern) {
+  sp <- rbindlist(lapply(list.files(file.path(cfg$work, "scan"), pattern, full.names = TRUE), rd))
+  if (nrow(sp)) sp[spacing >= 2, .(n = sum(n)), by = .(family_id, spacing)]
+  else data.table(family_id = character(), spacing = integer(), n = numeric())
+}
+per <- read_spacing("\\.peaks\\.spacing\\.tsv$")
+spacing_stats <- spacing_summary(per)
+
+## Wider windows (motifs.spacing_flank): step 05 scans them separately, for spacing only. Their statistics go in
+## *_wide columns and drive Figure 3; the repeat-likeness classification below keeps the standard windows, whose
+## thresholds it was set on.
+spacing_flank <- mc$spacing_flank
+per_wide <- NULL
+if (!is.null(spacing_flank)) {
+  wfiles <- file.path(cfg$work, "scan", paste0(S$sample_id, ".wide.spacing.tsv"))
+  scanned <- file.exists(file.path(cfg$work, "scan", paste0(S$sample_id, ".peaks.summary.tsv")))
+  miss <- S$sample_id[scanned & !file.exists(wfiles)]
+  if (length(miss)) stop("motifs.spacing_flank is set but wide-window spacing is missing for: ",
+                         paste(miss, collapse = ", "), " (rerun step 05)")
+  per_wide <- read_spacing("\\.wide\\.spacing\\.tsv$")
+  sw <- spacing_summary(per_wide)
+  setnames(sw, setdiff(names(sw), "family_id"), paste0(setdiff(names(sw), "family_id"), "_wide"))
+  spacing_stats <- merge(spacing_stats, sw, by = "family_id", all = TRUE)
+  msg("site spacing: wide windows (summit +/- ", spacing_flank, " bp) for Figure 3 and the *_wide columns; ",
+      sum(per_wide$n), " site pairs vs ", sum(per$n), " in the standard windows")
+}
 
 sl <- rbindlist(lapply(list.files(file.path(cfg$work, "scan"), "\\.site_labels\\.tsv$", full.names = TRUE), rd))
 tot_sites <- pk[, .(total_sites = sum(n_sites)), by = family_id]
@@ -159,14 +180,24 @@ if (file.exists(rcf) && file.info(rcf)$size > 0) {
                     correction = "BH over FIMO-reported matches only; anti-conservative (fimo --text gives no q-value)")]
   setorder(dfam, family_id, best_p)
   dfam[, rank_in_family := seq_len(.N), by = family_id]
-  wt(dfam, cfg, "table02c_dfam_matches")
   msg("Dfam matches: ", nrow(dm), " reported matches over ", nrow(pairs),
       " family x consensus pairs; BH applied to both units")
 
-  ## ---- the single best hit per family, as before, now carrying its corrected value ---------------
-  rc <- dfam[order(best_p)][, .(repeat_consensus_hit = dfam_sequence[1], repeat_consensus_p = best_p[1],
-                                repeat_consensus_q = q_bh_pair[1],
-                                n_repeat_consensus_hit = uniqueN(dfam_sequence)), by = family_id]
+  ## ---- identity: the best match must stand clear of every OTHER repeat --------------------------------
+  ## The BH values above pass almost every reported match (FIMO already filtered at fimo_thresh), so they do not
+  ## say which repeat a family comes from. What does is the gap between the best match and the best match to a
+  ## different repeat: a family taken from ALR matches ALR far better than anything else, while a short or generic
+  ## motif matches many long consensus sequences about equally well. Consensus variants that differ only by one
+  ## trailing lowercase letter (ALR/ALRa/ALRb, BSR/BSRa, Tigger16a/Tigger16b) count as one repeat.
+  ## repeat_consensus_gap_log10 = log10(p of the best other repeat) - log10(p of the best match); identity is named
+  ## when the gap is >= motifs.repeat_consensus_min_gap (default 2 = 100-fold), otherwise "ambiguous". With a single
+  ## repeat matched there is no competitor: the gap is NA and the identity is named.
+  min_gap <- mc$repeat_consensus_min_gap %||% 2
+  dfam[, repeat_type := repeat_type(dfam_sequence)]
+  rc <- repeat_consensus_identity(dfam, min_gap)
+  wt(dfam, cfg, "table02c_dfam_matches")
+  msg("Dfam identity (best match >= ", min_gap, " log10 units better than any other repeat): ",
+      sum(rc$repeat_consensus_identity != "ambiguous"), " of ", nrow(rc), " families named")
 }
 
 pooled <- prev[, .(samples_discovered_denovo = sum(discovered_denovo), samples_detected = sum(detected),
@@ -179,11 +210,11 @@ t2 <- Reduce(function(a, b) merge(a, b, by = "family_id", all.x = TRUE),
 if (!is.null(rc)) t2 <- merge(t2, rc, by = "family_id", all.x = TRUE)
 t2[, pct_sites_in_repeats := pmax(pct_sites_in_repeatmasker, pct_sites_in_censat, na.rm = TRUE)]
 thr_sites <- mc$repeat_min_sites_per_peak %||% 3
-thr_per <- mc$repeat_min_periodic_frac %||% 0.3
+thr_per <- mc$repeat_min_periodic_excess %||% 0.3   # periodicity above chance (see spacing_summary)
 thr_rep <- mc$repeat_min_pct_sites_in_repeats %||% 50
 ## periodicity only counts with enough site pairs to estimate it
 t2[, tandem_evidence := (mean_sites_per_hit_peak >= thr_sites) |
-       (!is.na(periodic_frac) & periodic_frac >= thr_per & n_spacings >= 30 & mean_sites_per_hit_peak >= 1.5) |
+       (!is.na(periodic_excess) & periodic_excess >= thr_per & n_spacings >= 30 & mean_sites_per_hit_peak >= 1.5) |
        (self_period_corr >= 0.8 & width >= 8)]
 t2[, flag := fifelse(!is.na(pct_sites_in_repeats) & pct_sites_in_repeats >= thr_rep & tandem_evidence, "repeat (tandem)",
              fifelse(!is.na(pct_sites_in_repeats) & pct_sites_in_repeats >= thr_rep, "repeat-embedded",
@@ -229,11 +260,16 @@ fig_note(cfg, "fig02_repeat_likeness_scatter",
                  nrow(t2p), nrow(t2) - nrow(t2p), sum(t2p$is_outlier)))
 
 ## Fig 3: spacing histograms for the 20 families with the strongest periodicity
-if (nrow(per)) {
-  rk <- t2[!is.na(spacing_mode_frac) & n_spacings >= 30][order(-spacing_mode_frac, -n_spacings)]
-  if (!nrow(rk)) rk <- t2[!is.na(n_spacings)][order(-n_spacings)]
+## (wide windows when motifs.spacing_flank is set: ranked and drawn from the wide-window spacing)
+wide3 <- !is.null(per_wide)
+per3 <- if (wide3) per_wide else per
+r3 <- if (wide3) t2[, .(family_id, smf = spacing_mode_frac_wide, ns = n_spacings_wide)] else
+      t2[, .(family_id, smf = spacing_mode_frac, ns = n_spacings)]
+if (nrow(per3)) {
+  rk <- r3[!is.na(smf) & ns >= 30][order(-smf, -ns)]
+  if (!nrow(rk)) rk <- r3[!is.na(ns)][order(-ns)]
   showf <- head(rk$family_id, 20)
-  ps <- per[family_id %in% showf]
+  ps <- per3[family_id %in% showf]
   ps[, family := factor(paste(family_id, feat$pwm_consensus[match(family_id, feat$family_id)]),
                         levels = paste(showf, feat$pwm_consensus[match(showf, feat$family_id)]))]
   p3 <- ggplot(ps, aes(spacing, n)) + geom_col(width = 1, fill = "#2a78d6") +
@@ -242,6 +278,9 @@ if (nrow(per)) {
          title = "Motif site spacing (fixed periods indicate tandem repeats)") + theme_x(9)
   save_plot(p3, cfg, "fig03_motif_spacing", 13, 1.5 + 2.2 * ceiling(length(showf) / 4))
   fig_note(cfg, "fig03_motif_spacing",
-           sprintf("Top %d of %d families ranked by periodicity strength (share of site pairs at the most common spacing; families with >= 30 site pairs).",
-                   length(showf), nrow(t2)))
+           paste(sprintf("Top %d of %d families ranked by periodicity strength (share of site pairs at the most common spacing; families with >= 30 site pairs).",
+                         length(showf), nrow(t2)),
+                 if (wide3) sprintf("Spacing measured in wider windows than the motif scan: each peak extended to at least summit +/- %s bp, overlapping windows merged (motifs.spacing_flank), spacings up to %s bp. Sites far from the summit can lie in unbound flanking DNA, so these spacings describe the sequence around peaks (e.g. a repeat's period), not bound sites.",
+                                    spacing_flank, mc$spacing_max %||% 400)
+                 else sprintf("Spacing measured inside the scanned windows; spacings longer than the windows cannot occur (set motifs.spacing_flank to measure them in wider windows).")))
 }
