@@ -17,8 +17,9 @@
 #   --qpcr       PREFIX.summary.tsv written by extra/oligo_activation/tidy_qpcr.py
 #   --oligos     FASTA of the exact transfected sequences (ids = the layout's oligo_id)
 #   --out        output folder (default <outdir>/extra/oligo_activation)
-# Other options (--min-group, --permutations, --seed, --fdr, --dup-jaccard, --dup-k) go to the R script; its
-# --help lists them.
+# Other options (--min-group, --permutations, --seed, --fdr, --dup-jaccard, --dup-k, --min-carriers, --exact-max,
+# --pseudo) go to the R script; its --help lists them and describes the three views (Spearman per family, presence
+# patterns with ashr shrinkage, affinity).
 set -euo pipefail
 B="${CROSSRUN_BUNDLE:-${SLURM_SUBMIT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}}"
 [ -r "$B/extra/oligo_activation/oligo_motif_activation.R" ] || {
@@ -31,7 +32,8 @@ while [ $# -gt 0 ]; do
         --qpcr) QPCR="$2"; shift 2 ;;
         --oligos) OLIGOS="$2"; shift 2 ;;
         --out) DEST="$2"; shift 2 ;;
-        --min-group|--permutations|--seed|--fdr|--dup-jaccard|--dup-k) PASS+=("$1" "$2"); shift 2 ;;
+        --min-group|--permutations|--seed|--fdr|--dup-jaccard|--dup-k|--min-carriers|--exact-max|--pseudo)
+            PASS+=("$1" "$2"); shift 2 ;;
         -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
@@ -63,5 +65,5 @@ $MEME_PREFIX fimo --text --skip-matched-sequence $(pgc_flag fimo) --verbosity 1 
 mv "$DEST/oligo_fimo_all.tsv.tmp" "$DEST/oligo_fimo_all.tsv"
 rm -f "$DEST/oligos.ids.fa.tmp"
 Rscript "$B/extra/oligo_activation/oligo_motif_activation.R" --fimo "$DEST/oligo_fimo_all.tsv" \
-    --fimo-thresh "$FIMO_THRESH" --features "$FEAT" --qpcr "$QPCR" --oligos "$OLIGOS" --out "$DEST" ${PASS[@]+"${PASS[@]}"}
+    --fimo-thresh "$FIMO_THRESH" --features "$FEAT" --reps "$REPS" --qpcr "$QPCR" --oligos "$OLIGOS" --out "$DEST" ${PASS[@]+"${PASS[@]}"}
 log "fimo: $($MEME_PREFIX fimo --version 2>&1 | head -1)"

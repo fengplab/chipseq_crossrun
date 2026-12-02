@@ -404,6 +404,7 @@ mkdir -p logs
 sbatch extra/oligo_activation/oligo_motif_activation.sh --crossrun <outdir> \
     --qpcr <dir>/<name>.summary.tsv --oligos oligos.fa \
     # [--out DIR] [--min-group 3] [--permutations 10000] [--seed 20261202] [--fdr 0.1] [--dup-jaccard 0.5]
+    # [--min-carriers 2] [--exact-max 200000] [--pseudo 0.1]
 ```
 
 - FIMO (the crossrun's MEME Suite) scans every family representative over every oligo on both strands.
@@ -416,6 +417,25 @@ sbatch extra/oligo_activation/oligo_motif_activation.sh --crossrun <outdir> \
   and feature.
 - `best_score` below the site threshold mostly tracks base composition. An absent family can correlate with
   activation when a repeat that fills the oligos does, so read it together with `site_count`.
+- **Presence patterns** (second view, for sparse sites).
+  - Families whose carrier sets (oligos with ≥ 1 site) are identical are merged into one pattern, since no test
+    can tell them apart.
+  - Each pattern is compared between carriers and non-carriers, tested only with ≥ `--min-carriers` of each:
+    - difference in median log2 fold;
+    - Hodges–Lehmann shift with its confidence interval (the level actually achieved is reported);
+    - two-sided permutation p, exact over all carrier assignments when there are at most `--exact-max` of them;
+      BH per readout.
+  - Empirical-Bayes shrinkage: each pattern's mean difference and pooled-variance standard error (df = n − 2)
+    go to `ashr::ash`.
+    - Patterns carried by few oligos are pulled toward zero.
+    - Reported as posterior mean, posterior SD and local false sign rate.
+    - Needs ≥ 3 tested patterns in the readout.
+  - Patterns are tested one at a time, so a pattern that merely avoids the carriers of an active one shows an
+    effect too. Compare carrier lists before reading two hits as two effects.
+- **Affinity** (third view): log10 of the summed PWM likelihood ratio over every position on both strands.
+  - `--pseudo` × background is added to each motif probability, then renormalised.
+  - It is never zero, so it isn't sparse, but like `best_score` it largely tracks base composition.
+  - It's tested like the Spearman features.
 - Near-duplicate oligos (canonical 8-mer Jaccard ≥ `--dup-jaccard`) are reported, not merged.
 - Positive controls that do not exceed every negative control of the same readout are reported in the log.
 - No covariates (GC, peak signal, plate position) are adjusted for.
@@ -423,10 +443,15 @@ sbatch extra/oligo_activation/oligo_motif_activation.sh --crossrun <outdir> \
 
 Outputs go to `<outdir>/extra/oligo_activation/` (or `--out`):
 - `oligo_activation.tsv`: one row per oligo, with its log2 fold for every readout, GC and near-duplicate group;
-- `oligo_motif_sites.tsv`: oligo × family site counts and best p;
-- `oligo_motif_association.tsv`: rho, permutation p, q, groups, and why a test was skipped;
+- `oligo_motif_sites.tsv`: oligo × family site counts, best p and affinity;
+- `oligo_motif_association.tsv`: rho, permutation p, q, groups, and why a test was skipped
+  (features `site_count`, `best_score`, `affinity`);
+- `oligo_motif_patterns.tsv`: one row per pattern and readout, with families, carriers, median difference,
+  Hodges–Lehmann shift and CI, p, q, mean difference, SE and the ashr posterior;
 - `oligo_controls.tsv`, `oligo_near_duplicates.tsv`;
-- `oligo_motif_association.png/.pdf`: rho heatmap with q < `--fdr` marked;
+- `oligo_motif_association.png/.pdf`: rho heatmap (site count, best score) with q < `--fdr` marked;
+- `oligo_motif_patterns.png/.pdf`: patterns, with raw shift and CI and the shrunken difference;
+- `oligo_motif_affinity.png/.pdf`: rho heatmap for affinity;
 - `oligo_fimo_all.tsv`, `run_info.tsv`.
 
 ## Testing
