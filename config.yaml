@@ -139,6 +139,13 @@ motifs:
                                  # merge: merge Tomtom families whose sites coincide (joins motifs that do not look alike)
   family_cooccupancy_min: 0.7    # co-occupancy similarity for a module (mode modules) or a merge (mode merge);
                                  # null = off. Groups use average linkage while the average pair similarity is >= this.
+  # Palindromes (step 04): each family representative is aligned with its own reverse complement (offsets covering
+  # >= 75% of the motif; columns weighted by information content, so gapped half-site palindromes count) and
+  # compared with copies whose column order is shuffled. table02_repeat_likeness: palindrome_score, _offset, _p, _q,
+  # palindromic. (AT)n-like and GC-rich motifs score high in their shuffles too, so they are not called palindromic.
+  palindrome_permutations: 1000  # column-shuffled copies per family (p floor = 1 / (n + 1))
+  palindrome_seed: 7             # seed of the shuffles (family k uses seed + k)
+  palindrome_max_q: 0.05         # BH q (over the families) below which a family is palindromic
   family_cooccupancy_overlap: 0.5  # two sites coincide when they overlap by this share of the shorter motif
   family_cooccupancy_containment: 0.85  # pair similarity = containment (share of the nested family's sites on the other's)
                                  # when containment >= this and mutual >= family_cooccupancy_floor; otherwise mutual
@@ -177,6 +184,23 @@ motifs:
                                  # (FIMO p) is at least this many orders of magnitude (log10) better than the best match
                                  # to any OTHER repeat (variants differing by one trailing lowercase letter, e.g.
                                  # ALR/ALRa/ALRb, count as one repeat). Otherwise identity = "ambiguous".
+
+# ---- Inverted repeats (step 05; report Q1, table02e/table02f, Figure 18) ---------------------------
+# EMBOSS einverted on every sample's peak windows, on a dinucleotide-preserving shuffle of each window (same
+# composition, paired with its window) and on the genomic background windows (step 05's relocated windows).
+# An inverted repeat = two arms that are reverse complements, separated by a loop: DNA that can fold into a
+# hairpin or cruciform. Stems whose left arm has fewer than min_trimer_types distinct trinucleotides ((AT)n, (CA)n)
+# are self-complementary by composition and are counted separately.
+inverted_repeats:
+  enabled: true
+  command: einverted             # EMBOSS einverted (emboss in environment.yml), or a full path / prefix
+  match: 3                       # einverted -match (einverted default)
+  mismatch: -4                   # einverted -mismatch (default)
+  gap: 12                        # einverted -gap (default)
+  threshold: 50                  # einverted -threshold: minimum score (default; ~17-bp perfect stem)
+  max_span: 200                  # einverted -maxrepeat: arm start to the other arm's end, bp (summit windows are 200 bp)
+  min_trimer_types: 4            # left arm with fewer distinct trinucleotides = low-complexity stem
+  seed: 7                        # fasta-shuffle-letters -seed for the dinucleotide shuffles
 
 # ---- Repeat / satellite enrichment --------------------------------------------------------------
 repeats:

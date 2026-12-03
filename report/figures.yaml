@@ -6,7 +6,7 @@ sections:
   - title: "Sample overview: peaks and read distribution"
     figures: [pk01, pk02, pk03, pk04, pk05]
   - title: "Motif content (Q1)"
-    figures: [fig01, fig02, fig03, fig17]
+    figures: [fig01, fig02, fig03, fig17, fig18]
   - title: "Repeats, centromeres and satellites (Q2)"
     figures: [fig04, fig05, fig06, fig07]
   - title: "Similarity to known DNA-binding-protein motifs (Q3)"
@@ -153,6 +153,24 @@ figures:
     axes:
       - "Rows and columns: motif families (ID and [module]), ordered by module."
       - "Colour: site co-occupancy of the two families (share of sites overlapping a site of the other by at least motifs.family_cooccupancy_overlap of the shorter motif; the containment rule of motifs.family_cooccupancy_containment applies). Grey: the family itself."
+    abbreviations: {}
+
+  fig18:
+    title: "Inverted repeats (possible hairpins) in the peak windows"
+    meaning: >
+      An inverted repeat is a stretch of DNA followed, after a short loop, by its own reverse complement: such DNA
+      can fold back on itself into a hairpin (or a cruciform when both strands do). cGAS binds structured DNA, so
+      this asks whether cGAS peaks hold more of these than expected. Each peak window is compared with a copy of
+      itself shuffled with its dinucleotide composition kept (the same window, so the comparison is paired and
+      matched for GC and simple-repeat content) and with the genomic background windows used for motif prevalence.
+      More inverted repeats than the shuffles means the arrangement of the sequence, not just its composition, makes
+      them. Satellite arrays can carry inverted repeats as part of their unit, so the lower panel splits the windows
+      by CenSat class.
+    axes:
+      - "Upper panel: one column per sample; lower panel: one column per CenSat class, all samples pooled (n = windows)."
+      - "Y: % of windows with at least one inverted repeat (stems made of simple repeats such as (AT)n excluded; they are counted separately in table02e)."
+      - "Colours: the peak windows, their dinucleotide shuffles and the genomic background windows (background shown per class only where it has >= 20 windows)."
+      - "* : q < 0.05 for peaks vs their shuffles (exact McNemar test on the paired windows, BH across samples or classes)."
     abbreviations: {}
 
   fig03:

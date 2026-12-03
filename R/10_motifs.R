@@ -216,6 +216,13 @@ t2 <- Reduce(function(a, b) merge(a, b, by = "family_id", all.x = TRUE),
              list(feat, pooled, spacing_stats, rep_stats[, .(family_id, total_sites, pct_sites_in_repeatmasker,
                   pct_sites_in_censat, top_repeat_label, pct_sites_top_label)]))
 if (!is.null(rc)) t2 <- merge(t2, rc, by = "family_id", all.x = TRUE)
+## palindromes (step 04, bin/memelib.py palindrome): BH over the families, flag at motifs.palindrome_max_q
+if ("palindrome_p" %in% names(t2)) {
+  t2[, palindrome_q := p.adjust(palindrome_p, "BH")]
+  t2[, palindromic := !is.na(palindrome_q) & palindrome_q < (mc$palindrome_max_q %||% 0.05)]
+  msg(t2[palindromic == TRUE, .N], " of ", nrow(t2), " families palindromic (q < ", mc$palindrome_max_q %||% 0.05,
+      ": ", paste(t2[palindromic == TRUE, family_id], collapse = ", "), ")")
+}
 t2[, pct_sites_in_repeats := pmax(pct_sites_in_repeatmasker, pct_sites_in_censat, na.rm = TRUE)]
 thr_sites <- mc$repeat_min_sites_per_peak %||% 3
 thr_per <- mc$repeat_min_periodic_excess %||% 0.3   # periodicity above chance (see spacing_summary)
@@ -321,4 +328,107 @@ if (!is.null(mods) && exists("mp") && nrow(mp)) {
   fig_note(cfg, "fig17_family_modules",
            sprintf("%d families with enough sites to compare, in %d modules (%d with more than one family); module = average site co-occupancy >= %s. Families are not merged; families outside every comparison (too few sites) are not shown.",
                    length(ord), uniqueN(cmp$module_id), cmp[, uniqueN(family_id), by = module_id][V1 > 1, .N], thr17))
+}
+
+## ---------------- Inverted repeats (step 05, inverted_repeats.enabled): table02e, table02f, Figure 18 ---------
+## A window "has" an inverted repeat when einverted found one with a non-low-complexity stem.
+## Peaks vs their dinucleotide shuffles: paired by window, exact McNemar test (binomial on the discordant windows).
+## Peaks vs genomic background windows: independent sets, Fisher's exact test. BH across samples (or classes).
+ir_files <- file.path(cfg$work, "scan", paste0(S$sample_id, ".ir_windows.tsv"))
+if (isTRUE(cfg$inverted_repeats$enabled %||% TRUE) && any(file.exists(ir_files))) {
+  miss <- S$sample_id[!file.exists(ir_files) & file.exists(file.path(cfg$work, "seqs", paste0(S$sample_id, ".fa")))]
+  if (length(miss)) stop("inverted-repeat results missing for: ", paste(miss, collapse = ", "), " (rerun step 05)")
+  irw <- rbindlist(lapply(S$sample_id[file.exists(ir_files)], function(s)
+    cbind(sample_id = s, fread(file.path(cfg$work, "scan", paste0(s, ".ir_windows.tsv")), na.strings = "NA"))))
+  irs <- rbindlist(lapply(S$sample_id[file.exists(ir_files)], function(s)
+    fread(file.path(cfg$work, "scan", paste0(s, ".ir_summary.tsv")))))
+  irw[, has := n_ir > 0]
+  irw[, lowcx_only := n_ir == 0 & n_ir_lowcx > 0]
+  mcnemar <- function(a, b) {            # a, b: logical, paired; exact two-sided McNemar
+    d1 <- sum(a & !b); d2 <- sum(!a & b)
+    if (d1 + d2 == 0) 1 else binom.test(d1, d1 + d2, 0.5)$p.value
+  }
+  paired <- function(d) {                 # peaks and shuffled rows of the same windows
+    pk <- d[set == "peaks", .(window, has_p = has)]; sh <- d[set == "shuffled", .(window, has_s = has)]
+    m <- merge(pk, sh, by = "window")
+    if (nrow(m) != nrow(pk)) stop("inverted repeats: shuffled copies do not pair with every peak window")
+    m
+  }
+  t2e <- irw[, {
+    m <- paired(.SD)
+    bg <- .SD[set == "background"]
+    fp <- mean(m$has_p); fs <- mean(m$has_s); fb <- if (nrow(bg)) mean(bg$has) else NA_real_
+    fisher_p <- if (nrow(bg)) fisher.test(matrix(c(sum(m$has_p), sum(!m$has_p), sum(bg$has), sum(!bg$has)), 2))$p.value else NA_real_
+    .(n_windows = nrow(m), pct_peaks = 100 * fp, pct_shuffled = 100 * fs, pct_background = 100 * fb,
+      fold_vs_shuffled = fp / fs, fold_vs_background = fp / fb,
+      p_vs_shuffled = mcnemar(m$has_p, m$has_s), p_vs_background = fisher_p,
+      pct_lowcx_only_peaks = 100 * mean(.SD[set == "peaks", lowcx_only]),
+      pct_lowcx_only_shuffled = 100 * mean(.SD[set == "shuffled", lowcx_only]),
+      pct_lowcx_only_background = if (nrow(bg)) 100 * mean(bg$lowcx_only) else NA_real_)
+  }, by = sample_id]
+  t2e[, q_vs_shuffled := p.adjust(p_vs_shuffled, "BH")]
+  t2e[, q_vs_background := p.adjust(p_vs_background, "BH")]
+  kb <- dcast(irs, sample_id ~ set, value.var = c("ir_per_kb", "median_arm", "median_loop"))
+  t2e <- merge(t2e, kb, by = "sample_id", all.x = TRUE)
+  t2e <- merge(S[, .(sample_id)], t2e, by = "sample_id")
+  wt(t2e, cfg, "table02e_inverted_repeats")
+
+  ## by CenSat class, all samples pooled (a window = one sample's peak window); background where >= 20 windows
+  t2f <- irw[, {
+    pk <- .SD[set == "peaks"]; sh <- .SD[set == "shuffled"]
+    m <- merge(pk[, .(sample_id, window, has_p = has)], sh[, .(sample_id, window, has_s = has)], by = c("sample_id", "window"))
+    bg <- .SD[set == "background"]
+    .(n_windows = nrow(m), n_samples = uniqueN(m$sample_id), pct_peaks = 100 * mean(m$has_p),
+      pct_shuffled = 100 * mean(m$has_s), fold_vs_shuffled = mean(m$has_p) / mean(m$has_s),
+      p_vs_shuffled = if (nrow(m)) mcnemar(m$has_p, m$has_s) else NA_real_,
+      n_background = nrow(bg), pct_background = if (nrow(bg) >= 20) 100 * mean(bg$has) else NA_real_)
+  }, by = censat_class]
+  t2f <- t2f[n_windows > 0]
+  t2f[, q_vs_shuffled := p.adjust(p_vs_shuffled, "BH")]
+  t2f[, censat_label := pretty_censat(censat_class)]
+  setcolorder(t2f, c("censat_class", "censat_label"))
+  setorder(t2f, -n_windows)
+  wt(t2f, cfg, "table02f_inverted_repeats_by_censat")
+  msg("inverted repeats: ", t2e[q_vs_shuffled < 0.05 & fold_vs_shuffled > 1, .N], " of ", nrow(t2e),
+      " samples with more peak windows holding one than their dinucleotide shuffles (q < 0.05); ",
+      t2e[q_vs_background < 0.05 & fold_vs_background > 1, .N], " more than genomic background")
+
+  ## Figure 18: per sample, and per CenSat class (pooled)
+  a18 <- melt(t2e[, .(sample_id, peaks = pct_peaks, `dinucleotide shuffle` = pct_shuffled, `genomic background` = pct_background)],
+              id.vars = "sample_id", variable.name = "set", value.name = "pct")
+  a18[, `:=`(panel = "by sample", x = sample_id)]
+  b18 <- melt(t2f[, .(censat_label, n_windows, peaks = pct_peaks, `dinucleotide shuffle` = pct_shuffled, `genomic background` = pct_background)],
+              id.vars = c("censat_label", "n_windows"), variable.name = "set", value.name = "pct")
+  b18[, `:=`(panel = "by CenSat class (samples pooled)", x = sprintf("%s (n=%d)", censat_label, n_windows))]
+  d18 <- rbind(a18[, .(panel, x, set, pct)], b18[, .(panel, x, set, pct)])
+  d18 <- d18[!is.na(pct)]
+  lv <- c(unique(a18$x), unique(b18$x[order(-b18$n_windows)]))
+  d18[, x := factor(x, levels = unique(lv))]
+  sig <- rbind(t2e[q_vs_shuffled < 0.05, .(panel = "by sample", x = sample_id)],
+               t2f[q_vs_shuffled < 0.05, .(panel = "by CenSat class (samples pooled)",
+                                          x = sprintf("%s (n=%d)", censat_label, n_windows))])
+  ymax <- d18[, .(y = max(pct)), by = .(panel, x)]
+  sig <- merge(sig[, x := factor(x, levels = levels(d18$x))], ymax, by = c("panel", "x"))
+  pl <- c("by sample", "by CenSat class (samples pooled)")
+  d18[, panel := factor(panel, levels = pl)]; sig[, panel := factor(panel, levels = pl)]
+  p18 <- ggplot(d18, aes(x, pct, colour = set, shape = set)) +
+    geom_point(size = 2.2, position = position_dodge(width = 0.5)) +
+    geom_text(data = sig, aes(x, y, label = "*"), inherit.aes = FALSE, vjust = -0.4, size = 4) +
+    facet_wrap(~panel, ncol = 1, scales = "free_x") +
+    scale_colour_manual(values = c(peaks = "#B2182B", `dinucleotide shuffle` = "#4393C3", `genomic background` = "grey45"),
+                        name = NULL) +
+    scale_shape_manual(values = c(peaks = 16, `dinucleotide shuffle` = 17, `genomic background` = 15), name = NULL) +
+    scale_y_continuous(expand = expansion(mult = c(0.03, 0.18))) +
+    scale_x_discrete(labels = function(x) vapply(x, function(z) paste(strwrap(z, 26), collapse = "\n"), "")) +
+    labs(x = NULL, y = "% of windows with an inverted repeat") + theme_minimal(base_size = 9) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "top",
+          plot.margin = margin(5, 5, 5, 25))
+  save_plot(p18, cfg, "fig18_inverted_repeats", max(7, 0.4 * max(nrow(t2e), nrow(t2f)) + 3), 8)
+  ir <- cfg$inverted_repeats %||% list()
+  fig_note(cfg, "fig18_inverted_repeats",
+           sprintf("einverted: match %s, mismatch %s, gap %s, score >= %s, span <= %s bp; stems with fewer than %s distinct trinucleotides in the left arm excluded (counted in table02e). * q < 0.05, peaks vs their dinucleotide shuffles (exact McNemar, BH). %d windows in %d samples.",
+                   ir$match %||% 3, ir$mismatch %||% -4, ir$gap %||% 12, ir$threshold %||% 50, ir$max_span %||% 200,
+                   ir$min_trimer_types %||% 4, sum(t2e$n_windows), nrow(t2e)))
+} else {
+  unlink(file.path(cfg$tables, c("table02e_inverted_repeats.tsv", "table02f_inverted_repeats_by_censat.tsv")))
 }

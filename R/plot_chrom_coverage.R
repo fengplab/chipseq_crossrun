@@ -69,6 +69,15 @@
 ##   --top-by score|signal|p|q  ranking column: 5 score (default), 7 signal value, 8 -log10 p, 9 -log10 q
 ##   --top-out FILE             TSV of the ranked peaks (default <out without extension>_top_peaks.tsv); input for
 ##                              R/plot_peak_sequences.R
+##   --mark-peaks FILE.tsv      instead of ranking: draw the peaks listed in a top-peaks TSV (from
+##                              R/extract_top_peak_sequences.R or --top-out; columns rank, chrom, summit, optional track
+##                              and label) with their ranks as given there, e.g. genome-wide ranks. Peaks off the plotted
+##                              chromosome or region are skipped (logged). A peak goes under the track named in the TSV's
+##                              track column (sample id, before --labels renames panels); when no track name matches a
+##                              plotted track, every peak goes under every track. Not with --label-top.
+##   --peak-labels "1=text,3=text"  custom label text per rank (labels cannot contain commas; use a label column in the
+##                              --mark-peaks TSV for that). When given, only the listed ranks are drawn. Without it, a label
+##                              column of the TSV is used where filled, otherwise the rank number
 ##
 ## Examples:
 ##   Rscript R/plot_chrom_coverage.R --chrom chr9 --crossrun crossrun_out_human_broad \
@@ -89,7 +98,7 @@ opt <- function(name, default = NULL) { i <- match(name, a); if (is.na(i)) defau
 has <- function(name) name %in% a
 known <- c(flags, "--chrom", "--bam", "--control", "--bigwig", "--bedgraph", "--crossrun", "--samples", "--labels", "--peaks",
            "--norm", "--norm-contig", "--mapq", "--region", "--bin", "--smooth", "--bands", "--censat",
-           "--chrom-alias", "--ymax", "--cap", "--title", "--out", "--width", "--height", "--px-per-bin", "--dpi", "--label-pos", "--label-top", "--top-by", "--top-out", "--table", "--threads", "--cache")
+           "--chrom-alias", "--ymax", "--cap", "--title", "--out", "--width", "--height", "--px-per-bin", "--dpi", "--label-pos", "--label-top", "--top-by", "--top-out", "--mark-peaks", "--peak-labels", "--table", "--threads", "--cache")
 bad <- setdiff(grep("^--", a, value = TRUE), known)
 if (length(bad)) { message("ERROR: unknown option(s): ", paste(bad, collapse = ", "), " (see --help)"); quit(status = 1) }
 `%||%` <- function(x, y) if (is.null(x) || !length(x)) y else x
@@ -147,6 +156,7 @@ if (length(ctl)) {
   if (!(length(ctl) %in% c(1, length(ib)))) die("--control needs one file, or one per --bam (", length(ib), ")")
   tr$control[ib] <- rep_len(ctl, length(ib))
 }
+tr[, key := label]                                   # sample id / file name before --labels renames the panels
 lab <- csv(opt("--labels")); if (length(lab)) { if (length(lab) != nrow(tr)) die("--labels needs ", nrow(tr), " names"); tr$label <- lab }
 pkf <- csv(opt("--peaks")); if (length(pkf)) { if (length(pkf) != nrow(tr)) die("--peaks needs one file per track (", nrow(tr), ")"); tr$peaks <- pkf; tr$rawpeaks <- pkf }
 tr[control %in% c("", "NA"), control := NA_character_]
@@ -403,6 +413,51 @@ n_top <- as.integer(opt("--label-top", 0)); if (is.na(n_top) || n_top < 0) die("
 top_by <- opt("--top-by", "score"); top_col <- c(score = 5L, signal = 7L, p = 8L, q = 9L)[top_by]
 if (is.na(top_col)) die("--top-by must be score, signal, p or q")
 TOP <- data.table()
+mark_f <- opt("--mark-peaks"); plab <- opt("--peak-labels")
+if (!is.null(mark_f) && n_top > 0) die("--mark-peaks and --label-top cannot be combined: --mark-peaks draws the peaks of its file, --label-top ranks the plotted region")
+if (!is.null(plab) && is.null(mark_f)) die("--peak-labels needs --mark-peaks")
+if (!is.null(mark_f)) {
+  if (!file.exists(mark_f)) die("--mark-peaks: not found: ", mark_f)
+  mk <- fread(mark_f, colClasses = list(character = intersect(c("track", "chrom", "label", "name"), names(fread(mark_f, nrows = 0)))))
+  miss <- setdiff(c("rank", "chrom", "summit"), names(mk))
+  if (length(miss)) die("--mark-peaks: ", mark_f, " lacks column(s) ", paste(miss, collapse = ", "), " (a top-peaks TSV is needed)")
+  mk[, rank := as.integer(rank)]
+  if (anyNA(mk$rank) || anyNA(suppressWarnings(as.numeric(mk$summit)))) die("--mark-peaks: rank and summit must be numbers")
+  if (!"label" %in% names(mk)) mk[, label := NA_character_]
+  mk[is.na(label) | !nzchar(trimws(label)), label := NA_character_]
+  if (!is.null(plab)) {                                 # "1=text,3=text": only these ranks, with this text
+    pl <- strsplit(csv(plab), "=", fixed = TRUE)
+    if (any(lengths(pl) < 2)) die("--peak-labels must look like 1=text,3=text")
+    pl <- data.table(rank = suppressWarnings(as.integer(trimws(vapply(pl, `[`, "", 1)))),
+                     text = vapply(pl, function(z) trimws(paste(z[-1], collapse = "=")), ""))
+    if (anyNA(pl$rank)) die("--peak-labels: ranks must be whole numbers: ", plab)
+    if (anyDuplicated(pl$rank)) die("--peak-labels: rank listed twice: ", plab)
+    absent <- setdiff(pl$rank, mk$rank)
+    if (length(absent)) die("--peak-labels: rank(s) ", paste(absent, collapse = ", "), " not in ", mark_f)
+    mk <- mk[rank %in% pl$rank]
+    mk[pl, label := i.text, on = "rank"]
+  }
+  mk[, `:=`(chrom = canon(as.character(chrom)), summit = as.numeric(summit))]   # summit: 0-based, as written by both scripts
+  n_all <- nrow(mk)
+  mk <- mk[chrom == CHR & summit >= rs & summit < re]
+  say(sprintf("--mark-peaks: %d of %d listed peaks on %s in the plotted region", nrow(mk), n_all, CHR),
+      if (n_all > nrow(mk)) " (the others are on other chromosomes or outside --region)" else "")
+  if (nrow(mk)) {
+    has_tr <- "track" %in% names(mk) && any(mk$track %in% tr$key)
+    if ("track" %in% names(mk) && !has_tr) say("--mark-peaks: no track of ", mark_f, " is plotted here; its peaks go under every track")
+    TOP <- if (has_tr) {
+      unk <- setdiff(unique(mk$track), tr$key)
+      if (length(unk)) say("--mark-peaks: tracks not plotted, their peaks skipped: ", paste(unk, collapse = ", "))
+      m2 <- merge(mk[track %in% tr$key], tr[, .(key, label_panel = label)], by.x = "track", by.y = "key")
+      m2[, track := label_panel][, label_panel := NULL]
+    } else rbindlist(lapply(tr$label, function(l) copy(mk)[, track := l]))
+    dup <- TOP[, .N, by = .(track, rank)][N > 1]
+    if (nrow(dup)) die("--mark-peaks: rank ", dup$rank[1], " listed more than once for ", dup$track[1])
+    TOP[, text := fifelse(is.na(label), as.character(rank), label)]
+    TOP[, track := factor(track, levels(peaks$track) %||% unique(tr$label))]
+    say("--mark-peaks: drawing ", paste(sprintf("%s (%s)", TOP[!duplicated(rank), rank], TOP[!duplicated(rank), text]), collapse = ", "))
+  }
+}
 if (n_top > 0) {
   TOP <- rbindlist(lapply(seq_len(nrow(tr)), function(i) {
     f <- tr$rawpeaks[i]
@@ -430,6 +485,7 @@ if (n_top > 0) {
            tf, sep = "\t", na = "NA", quote = FALSE, scipen = 100)
     say(sprintf("top %d peaks by %s: %s (start/end 0-based half-open; summit 0-based)", n_top, top_by, tf))
     TOP[, track := factor(track, levels(peaks$track) %||% unique(tr$label))]
+    TOP[, text := as.character(rank)]
   }
 }
 
@@ -481,7 +537,7 @@ track_plot <- function(k, i) {
 ## pool-adjacent-violators spread of label widths (inches -> bp from the panel width estimate)
 rank_x <- function(tp) {
   bp_per_in <- diff(xlim) * u / panel_w_in
-  tp[, wd := (nchar(as.character(rank)) * 0.078 + 0.07) * bp_per_in]            # a 9.7-pt bold label plus padding and a gap
+  tp[, wd := (nchar(text) * 0.078 + 0.07) * bp_per_in]                          # a 9.7-pt bold label plus padding and a gap
   setorder(tp, summit)
   nn <- nrow(tp); off <- c(0, cumsum((head(tp$wd, -1) + tail(tp$wd, -1)) / 2)); blk <- list()
   for (q in seq_len(nn)) {
@@ -519,7 +575,7 @@ peak_strip <- function(k) {
     path <- rbind(tp[, .(rank, ord = 1, x = summit, yy = y0)], tp[, .(rank, ord = 2, x = summit, yy = bend)], tp[, .(rank, ord = 3, x = lx, yy = ly)])
     setorder(path, rank, ord)
     p <- p + geom_path(data = path, aes(x = x / u, y = yy, group = rank), inherit.aes = FALSE, linewidth = 0.25, colour = "grey35") +
-      geom_label(data = tp, aes(x = lx / u, y = ly, label = rank), inherit.aes = FALSE, vjust = 1, size = 3.4, fontface = "bold",
+      geom_label(data = tp, aes(x = lx / u, y = ly, label = text), inherit.aes = FALSE, vjust = 1, size = 3.4, fontface = "bold",
                  label.size = 0, label.padding = unit(0.06, "lines"), fill = "white")
   }
   p + xs + scale_y_continuous(limits = c(0, 1), breaks = NULL, expand = c(0, 0)) + labs(y = "peaks") + base + blank_x +

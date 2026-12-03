@@ -183,6 +183,35 @@ if [[ -n "$REPEAT_CONSENSUS_FASTA" ]]; then
         > "$WORK/motifs/reps_vs_repeat_consensus.tsv"
 fi
 
+# Inverted repeats (inverted_repeats.enabled): EMBOSS einverted on the peak windows, a dinucleotide-preserving
+# shuffle of each window (paired with it) and the genomic background windows. Independent of the motif families.
+ir_sample() {
+    set -euo pipefail
+    local s="$1" q="$WORK/seqs/$1" o="$WORK/scan/$1"
+    local stamp="match=$IR_MATCH;mismatch=$IR_MISMATCH;gap=$IR_GAP;threshold=$IR_THRESHOLD;span=$IR_MAXREPEAT;trimers=$IR_MIN_TRIMERS;seed=$IR_SEED;cmd=$IR_COMMAND"
+    if [[ -s "$o.ir_summary.tsv" && ! "$q.fa" -nt "$o.ir_summary.tsv" && ! "$q.bg.fa" -nt "$o.ir_summary.tsv"
+          && "$(cat "$o.ir.stamp" 2>/dev/null)" == "$stamp" ]]; then return 0; fi
+    rm -f "$o.ir.stamp"
+    local t="$WORK/scan/ir_tmp_$s"; rm -rf "$t"; mkdir -p "$t"
+    # same composition (dinucleotides) as each window; fasta-shuffle-letters appends "_shuf" to every name
+    $MEME_PREFIX fasta-shuffle-letters -kmer 2 -dna -seed "$IR_SEED" -copies 1 -tag _shuf "$q.fa" > "$t/shuffled.fa"
+    python3 "$ROOT/bin/inverted_repeats.py" --sample "$s" --set peaks "$q.fa" "$q.scan.bed" \
+        --set shuffled "$t/shuffled.fa" "$q.scan.bed" --set background "$q.bg.fa" "$q.bg.bed" --strip-suffix _shuf \
+        --einverted "$IR_COMMAND" --match "$IR_MATCH" --mismatch "$IR_MISMATCH" --gap "$IR_GAP" \
+        --threshold "$IR_THRESHOLD" --maxrepeat "$IR_MAXREPEAT" --min-trimers "$IR_MIN_TRIMERS" \
+        --censat "$WORK/annot/censat.class.bed" --tmp "$t" --out "$o"
+    rm -rf "$t"
+    printf "%s\n" "$stamp" > "$o.ir.stamp"
+}
+export -f ir_sample
+if [[ -n "$IR_ENABLED" ]]; then
+    [[ -s "$WORK/annot/censat.class.bed" ]] || { log "ERROR: $WORK/annot/censat.class.bed missing (step 01)"; exit 1; }
+    log "inverted repeats ($IR_COMMAND: match $IR_MATCH, mismatch $IR_MISMATCH, gap $IR_GAP, score >= $IR_THRESHOLD, span <= $IR_MAXREPEAT bp) in peak windows, their dinucleotide shuffles and genomic background windows"
+    while read -r s _; do printf "%s\n" "$s"; done < <(sample_col sample_id) | xargs -P "$THREADS" -I{} bash -c 'ir_sample "$@"' _ {}
+else
+    rm -f "$WORK"/scan/*.ir_summary.tsv "$WORK"/scan/*.ir_windows.tsv "$WORK"/scan/*.ir_list.tsv.gz "$WORK"/scan/*.ir.stamp
+fi
+
 # Co-occupancy modules of the final families (motifs.family_cooccupancy_mode: modules): families whose sites sit on
 # the same positions of the peak windows are grouped, never merged. Sites are BED (0-based half-open) on both sides.
 MODS="$WORK/motifs/family_modules.tsv"

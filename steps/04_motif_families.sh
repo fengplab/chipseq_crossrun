@@ -24,7 +24,7 @@ if [[ ! -s "$M/tomtom_all_vs_all.tsv" || "$M/all_discovered.meme" -nt "$M/tomtom
     printf "%s\n" "$TT_STAMP" > "$M/tomtom_all_vs_all.stamp"
 fi
 Rscript "$ROOT/R/04_cluster_families.R" "$CONFIG_YAML"
-python3 "$ROOT/bin/write_family_reps.py" "$WORK"
+python3 "$ROOT/bin/write_family_reps.py" "$WORK" "$PALINDROME_PERMUTATIONS" "$PALINDROME_SEED"
 
 rm -f "$M/families.tomtom.tsv"
 if [[ -n "${FAMILY_COOCC_MIN:-}" && "$FAMILY_COOCC_MODE" == "merge" ]]; then
@@ -48,5 +48,5 @@ if [[ -n "${FAMILY_COOCC_MIN:-}" && "$FAMILY_COOCC_MODE" == "merge" ]]; then
         --threshold "$FAMILY_COOCC_MIN" --overlap "$FAMILY_COOCC_OVERLAP" \
         --containment "$FAMILY_COOCC_CONTAINMENT" --floor "$FAMILY_COOCC_FLOOR" \
         --pairs-out "$C/family_cooccupancy_pairs.tsv" --out "$M/families.tsv"
-    python3 "$ROOT/bin/write_family_reps.py" "$WORK"
+    python3 "$ROOT/bin/write_family_reps.py" "$WORK" "$PALINDROME_PERMUTATIONS" "$PALINDROME_SEED"
 fi

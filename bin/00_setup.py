@@ -466,10 +466,21 @@ def main():
         "FAMILY_COOCC_FLOOR": mot.get("family_cooccupancy_floor", 0.5),
         "FAMILY_COOCC_MODE": mot.get("family_cooccupancy_mode", "modules"),
         "FAMILY_TOMTOM_DIST": mot.get("family_tomtom_dist", "pearson"),
+        "PALINDROME_PERMUTATIONS": mot.get("palindrome_permutations", 1000),
+        "PALINDROME_SEED": mot.get("palindrome_seed", 7),
         "KNOWN_EVALUE": mot.get("known_evalue", 0.05),
         "SEA_CONTROL": mot.get("sea_control", "shuffled"),
         "SPACING_MAX": mot.get("spacing_max", 400),
         "SPACING_FLANK": "" if mot.get("spacing_flank") is None else mot.get("spacing_flank"),
+        "IR_ENABLED": "1" if (cfg.get("inverted_repeats") or {}).get("enabled", True) else "",
+        "IR_COMMAND": (cfg.get("inverted_repeats") or {}).get("command", "einverted"),
+        "IR_MATCH": (cfg.get("inverted_repeats") or {}).get("match", 3),
+        "IR_MISMATCH": (cfg.get("inverted_repeats") or {}).get("mismatch", -4),
+        "IR_GAP": (cfg.get("inverted_repeats") or {}).get("gap", 12),
+        "IR_THRESHOLD": (cfg.get("inverted_repeats") or {}).get("threshold", 50),
+        "IR_MAXREPEAT": (cfg.get("inverted_repeats") or {}).get("max_span", 200),
+        "IR_MIN_TRIMERS": (cfg.get("inverted_repeats") or {}).get("min_trimer_types", 4),
+        "IR_SEED": (cfg.get("inverted_repeats") or {}).get("seed", 7),
         "NULL_MODEL": rep.get("null_model", "uniform"),
         "GC_CANDIDATES": rep.get("gc_candidates", 10),
         "N_SHUFFLES": rep.get("n_shuffles", 100),
@@ -611,12 +622,33 @@ def main():
         if not (v > lo if key in ("family_evalue", "family_cut_height") else v >= lo) or (hi is not None and v > hi):
             die(f"motifs.{key} must be {'above' if key in ('family_evalue', 'family_cut_height') else 'at least'} {lo:g}"
                 + (f" and at most {hi:g}" if hi is not None else ""))
+    for key, lo in (("palindrome_permutations", 99), ("palindrome_seed", 0)):
+        v = mot.get(key, 1000 if key == "palindrome_permutations" else 7)
+        if not isinstance(v, int) or isinstance(v, bool) or v < lo:
+            die(f"motifs.{key} must be a whole number >= {lo}")
+    v = mot.get("palindrome_max_q", 0.05)
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not 0 < v <= 1:
+        die("motifs.palindrome_max_q must be above 0 and at most 1")
     v = mot.get("family_min_informative_cols", 8)
     if not isinstance(v, int) or isinstance(v, bool) or v < 0:
         die("motifs.family_min_informative_cols must be a whole number >= 0 (0 = keep every motif)")
     if mot.get("family_cooccupancy_min") is not None and env["FAMILY_COOCC_MODE"] == "merge":
         warn("motifs.family_cooccupancy_mode is merge: Tomtom families whose sites coincide are merged, which joins "
              "motifs that do not look alike (e.g. neighbouring pieces of one repeat). Use modules to keep them apart.")
+    # inverted_repeats (step 05): EMBOSS einverted on the peak windows, their dinucleotide shuffles and the
+    # genomic background windows
+    for key, lo, hi in (("IR_MATCH", 1, None), ("IR_MISMATCH", None, 0), ("IR_GAP", 0, None), ("IR_THRESHOLD", 1, None),
+                        ("IR_MAXREPEAT", 10, None), ("IR_MIN_TRIMERS", 0, None), ("IR_SEED", 0, None)):
+        v = env[key]
+        if not isinstance(v, int) or isinstance(v, bool) or (lo is not None and v < lo) or (hi is not None and v > hi):
+            die(f"inverted_repeats.{ {'IR_MAXREPEAT': 'max_span', 'IR_MIN_TRIMERS': 'min_trimer_types'}.get(key, key[3:].lower()) } "
+                f"must be a whole number" + (f" >= {lo}" if lo is not None else "") + (f" <= {hi}" if hi is not None else ""))
+    if env["IR_ENABLED"]:
+        import shutil
+        exe = shlex.split(str(env["IR_COMMAND"]))[0] if str(env["IR_COMMAND"]).strip() else ""
+        if not exe or (shutil.which(exe) is None and not os.path.exists(exe)):
+            die(f"inverted_repeats.enabled is true but '{env['IR_COMMAND']}' was not found: install EMBOSS (emboss in "
+                "environment.yml), set inverted_repeats.command, or set inverted_repeats.enabled: false")
     # motifs.spacing_max / spacing_flank: site spacing is measured inside the scanned windows, so the windows must be
     # long enough to hold two sites spacing_max apart. spacing_flank (null = off) adds a separate scan of wider
     # windows used only for spacing (Figure 3 and the *_wide columns of table02_repeat_likeness).

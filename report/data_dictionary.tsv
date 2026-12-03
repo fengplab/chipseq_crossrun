@@ -551,3 +551,37 @@ table02d_family_modules	mutual	The smaller of the two shares.
 table02d_family_modules	containment	The larger of the two shares.
 table02d_family_modules	similarity	Value used for the modules: containment when containment >= motifs.family_cooccupancy_containment and mutual >= motifs.family_cooccupancy_floor, otherwise mutual.
 table02d_family_modules	rule	Which of the two was used.
+table02_repeat_likeness	palindrome_score	Best information-weighted correlation between the representative PWM and its own reverse complement, over offsets covering >= 75% of the motif (1 = perfect palindrome; gapped half-site palindromes also score high).
+table02_repeat_likeness	palindrome_offset	Offset of that alignment (0 = palindrome centred on the motif; otherwise an off-centre palindromic core).
+table02_repeat_likeness	palindrome_p	Share of column-shuffled copies of the PWM (motifs.palindrome_permutations, seeded) scoring at least as high: (1 + count) / (1 + n). Composition-matched, so (AT)n-like or GC-rich motifs are not called palindromic.
+table02_repeat_likeness	palindrome_q	BH over the families.
+table02_repeat_likeness	palindromic	palindrome_q < motifs.palindrome_max_q.
+table02e_inverted_repeats	_table_	Inverted repeats (EMBOSS einverted, inverted_repeats settings) per sample: peak windows vs their dinucleotide-preserving shuffles (paired) and vs the genomic background windows. Low-complexity stems (left arm with fewer than inverted_repeats.min_trimer_types distinct trinucleotides) are excluded from the main counts.
+table02e_inverted_repeats	n_windows	Peak windows of the sample.
+table02e_inverted_repeats	pct_peaks	% of peak windows with >= 1 inverted repeat.
+table02e_inverted_repeats	pct_shuffled	% of the windows' dinucleotide shuffles with >= 1.
+table02e_inverted_repeats	pct_background	% of the genomic background windows with >= 1.
+table02e_inverted_repeats	fold_vs_shuffled	pct_peaks / pct_shuffled (Inf when no shuffle has one; NA when neither has).
+table02e_inverted_repeats	fold_vs_background	pct_peaks / pct_background (Inf / NA as above).
+table02e_inverted_repeats	p_vs_shuffled	Exact McNemar test (binomial on the discordant windows) of peaks vs their own shuffles.
+table02e_inverted_repeats	p_vs_background	Fisher's exact test, peak vs background windows.
+table02e_inverted_repeats	q_vs_shuffled	BH over samples.
+table02e_inverted_repeats	q_vs_background	BH over samples.
+table02e_inverted_repeats	pct_lowcx_only_peaks	% of peak windows whose only inverted repeats have low-complexity stems.
+table02e_inverted_repeats	pct_lowcx_only_shuffled	Same for the shuffles.
+table02e_inverted_repeats	pct_lowcx_only_background	Same for the background windows.
+table02e_inverted_repeats	re:^ir_per_kb_(.+)$	Inverted repeats (non-low-complexity) per kb of the {1} windows.
+table02e_inverted_repeats	re:^median_arm_(.+)$	Median stem arm length (bp) in the {1} windows.
+table02e_inverted_repeats	re:^median_loop_(.+)$	Median loop length (bp) in the {1} windows.
+table02f_inverted_repeats_by_censat	_table_	As table02e, all samples pooled, by the CenSat class at each window's midpoint (none = outside CenSat).
+table02f_inverted_repeats_by_censat	censat_class	CenSat class.
+table02f_inverted_repeats_by_censat	censat_label	Readable class name.
+table02f_inverted_repeats_by_censat	n_windows	Peak windows in the class (one per sample and peak).
+table02f_inverted_repeats_by_censat	n_samples	Samples contributing windows.
+table02f_inverted_repeats_by_censat	pct_peaks	% of the class's peak windows with >= 1 inverted repeat.
+table02f_inverted_repeats_by_censat	pct_shuffled	% of their dinucleotide shuffles with >= 1.
+table02f_inverted_repeats_by_censat	fold_vs_shuffled	pct_peaks / pct_shuffled.
+table02f_inverted_repeats_by_censat	p_vs_shuffled	Exact McNemar test, windows paired with their shuffles. Windows of different samples can cover the same locus, so they are not fully independent.
+table02f_inverted_repeats_by_censat	q_vs_shuffled	BH over classes.
+table02f_inverted_repeats_by_censat	n_background	Genomic background windows in the class.
+table02f_inverted_repeats_by_censat	pct_background	% of them with >= 1 inverted repeat (NA with fewer than 20 windows).
