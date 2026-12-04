@@ -1,15 +1,26 @@
 ## Correlate cGAS activation by transfected peak-sequence oligos with the motif families in their sequences.
 ## Run through extra/oligo_activation/oligo_motif_activation.sh, which scans the oligos with FIMO first.
-## Usage: Rscript oligo_motif_activation.R --fimo FILE --fimo-thresh P --features FILE --qpcr SUMMARY.tsv
+## Usage: Rscript oligo_motif_activation.R --fimo FILE --fimo-thresh P --features FILE --qpcr SUMMARY.tsv[,SUMMARY2.tsv...]
+##          [--replicate-names NAME1,NAME2...]
 ##          --oligos FASTA --out DIR [--min-group 3] [--permutations 10000] [--seed 20261202] [--fdr 0.1]
 ##          [--dup-jaccard 0.5] [--dup-k 8] [--reps MEME] [--min-carriers 2] [--exact-max 200000] [--pseudo 0.1]
 ##   --fimo         FIMO --text output of every family representative on every oligo at --thresh 1 (all positions)
 ##   --fimo-thresh  p-value below which a position counts as a site (the crossrun's motifs.fimo_thresh)
 ##   --features     work/motifs/family_rep_features.tsv of the crossrun (family list, consensus, width)
-##   --qpcr         PREFIX.summary.tsv from extra/oligo_activation/tidy_qpcr.py
+##   --qpcr         PREFIX.summary.tsv from extra/oligo_activation/tidy_qpcr.py, or several separated by commas: one
+##                  per biological replicate (a separate tidy_qpcr.py run each, so every replicate is calibrated
+##                  against its own calibrator wells)
+##   --replicate-names  names for the --qpcr files, comma-separated in the same order (default rep1,rep2,...)
 ##   --oligos       FASTA of the transfected sequences; record ids must match the layout's oligo_id column
 ##   --reps         work/motifs/family_reps.meme (needed for the affinity feature; without it affinity is skipped)
 ## Readouts: every target x dose with oligo conditions and a calibrator (log2 fold = -ddCq), analysed separately.
+## Replicates: with several --qpcr files, an oligo's activation in a readout is the mean of its log2 folds over the
+##   replicates that measured it (the geometric mean of the folds); every test below uses that mean. The spread
+##   (log2_fold_sd, n_replicates) is reported, not used: with few replicates it is not a usable weight. Replicate
+##   agreement per readout (Spearman and Pearson over the oligos) goes to oligo_replicate_agreement.tsv, and every
+##   replicate's values to oligo_activation_replicates.tsv. Controls are checked in the mean and in each replicate.
+## Ranking (oligo_activation.tsv): rank per readout by mean log2 fold (1 = strongest, ties share the average rank)
+##   and median_rank, the median over readouts; the table is sorted by it.
 ## Features per oligo and family (both strands; the oligos are treated as double-stranded DNA):
 ##   site_count  distinct site positions with FIMO p < --fimo-thresh
 ##   best_score  -log10 of the best FIMO p anywhere in the oligo (continuous; catches sub-threshold matches).
@@ -47,15 +58,17 @@
 ## features (permutation p, BH per readout).
 ## Near-duplicate oligos (Jaccard similarity of canonical k-mer sets >= --dup-jaccard) are reported, not merged:
 ## they are not independent, so a family carried by one duplicated sequence can look stronger than it is.
-## No covariates (GC, peak signal, plate position) are adjusted for. Each condition is one transfection measured
-## in technical replicate: these are screening statistics over the oligos, not replicated effects.
+## No covariates (GC, peak signal, plate position) are adjusted for. Each condition of one replicate is one
+## transfection measured in technical replicate. The tests run over the oligos on the replicate means, so they are
+## screening statistics: averaging replicates reduces noise in each oligo's value but does not turn a test over
+## 20 oligos into a test of replicated effects, and plate position stays the same in every replicate.
 suppressPackageStartupMessages({ library(data.table); library(ggplot2) })
 a <- commandArgs(TRUE)
 if (!length(a) || a[1] %in% c("-h", "--help")) {
   f <- sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE)); h <- readLines(f)
   cat(sub("^## ?", "", h[seq_len(which(!grepl("^##", h))[1] - 1)]), sep = "\n"); quit(status = 0)
 }
-known <- c("--fimo", "--fimo-thresh", "--features", "--qpcr", "--oligos", "--out", "--min-group", "--permutations",
+known <- c("--fimo", "--fimo-thresh", "--features", "--qpcr", "--replicate-names", "--oligos", "--out", "--min-group", "--permutations",
            "--seed", "--fdr", "--dup-jaccard", "--dup-k", "--reps", "--min-carriers", "--exact-max", "--pseudo")
 bad <- setdiff(a[seq(1, length(a), 2)], known)
 die <- function(...) { message("[oligo_motif] ERROR: ", ...); quit(status = 1) }
@@ -64,7 +77,15 @@ if (length(bad) || length(a) %% 2) die("unknown or incomplete options: ", paste(
 opt <- function(n, d = NULL) { i <- match(n, a); if (is.na(i)) d else a[i + 1] }
 need <- function(n) { v <- opt(n); if (is.null(v)) die(n, " is required"); v }
 num <- function(n, d) { v <- suppressWarnings(as.numeric(opt(n, d))); if (is.na(v)) die(n, " must be a number"); v }
-fimo_f <- need("--fimo"); thr <- num("--fimo-thresh", NA); feat_f <- need("--features"); qpcr_f <- need("--qpcr")
+fimo_f <- need("--fimo"); thr <- num("--fimo-thresh", NA); feat_f <- need("--features")
+qpcr_fs <- trimws(strsplit(need("--qpcr"), ",", fixed = TRUE)[[1]]); qpcr_fs <- qpcr_fs[nzchar(qpcr_fs)]
+if (!length(qpcr_fs)) die("--qpcr is empty")
+rep_names <- opt("--replicate-names")
+rep_names <- if (is.null(rep_names)) paste0("rep", seq_along(qpcr_fs)) else trimws(strsplit(rep_names, ",", fixed = TRUE)[[1]])
+if (length(rep_names) != length(qpcr_fs)) die("--replicate-names has ", length(rep_names), " names for ",
+                                              length(qpcr_fs), " --qpcr files")
+if (anyDuplicated(rep_names) || any(!nzchar(rep_names)) || any(grepl("[,\t]", rep_names)))
+  die("--replicate-names must be distinct, non-empty and without commas or tabs")
 fa_f <- need("--oligos"); out <- need("--out")
 min_group <- num("--min-group", 3); B <- num("--permutations", 10000); seed <- num("--seed", 20261202)
 fdr <- num("--fdr", 0.1); dup_j <- num("--dup-jaccard", 0.5); dup_k <- num("--dup-k", 8)
@@ -75,7 +96,7 @@ if (!is.null(reps_f) && !file.exists(reps_f)) die("not found: ", reps_f)
 if (!requireNamespace("ashr", quietly = TRUE)) die("R package ashr is needed (r-ashr in environment.yml)")
 if (thr <= 0 || thr >= 1) die("--fimo-thresh must be between 0 and 1")
 if (B < 99) die("--permutations must be at least 99")
-for (f in c(fimo_f, feat_f, qpcr_f, fa_f)) if (!file.exists(f)) die("not found: ", f)
+for (f in c(fimo_f, feat_f, qpcr_fs, fa_f)) if (!file.exists(f)) die("not found: ", f)
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
 
 ## ---- oligos ------------------------------------------------------------------------------------------------
@@ -93,13 +114,37 @@ ol[, length := nchar(sequence)]
 ol[, gc_fraction := nchar(gsub("[AT]", "", sequence)) / length]
 
 ## ---- activation readouts -------------------------------------------------------------------------------------
-q <- fread(qpcr_f, na.strings = "NA", colClasses = list(character = c("dose", "oligo_id", "calibrator")))
-for (c in c("target", "condition", "dose", "role", "oligo_id", "calibrator", "log2_fold", "range_flag"))
-  if (!c %in% names(q)) die(qpcr_f, " lacks column ", c, " (is it tidy_qpcr.py's .summary.tsv?)")
-q[is.na(dose), dose := ""]; q[is.na(oligo_id), oligo_id := ""]; q[is.na(range_flag), range_flag := ""]
-q[, readout := ifelse(nzchar(dose), paste0(target, " dose ", dose), target)]
-qo <- q[role == "oligo" & !is.na(log2_fold)]
-if (!nrow(qo)) die("no oligo conditions with a fold in ", qpcr_f)
+## one summary per biological replicate, each calibrated within itself by tidy_qpcr.py; folds are averaged on the
+## log2 scale (mean of -ddCq, i.e. the geometric mean of the folds) per oligo and readout
+if (any(duplicated(qpcr_fs))) die("--qpcr lists the same file twice")
+read_rep <- function(f, nm) {
+  x <- fread(f, na.strings = "NA", colClasses = list(character = c("dose", "oligo_id", "calibrator")))
+  for (c in c("target", "condition", "dose", "role", "oligo_id", "calibrator", "log2_fold", "range_flag"))
+    if (!c %in% names(x)) die(f, " lacks column ", c, " (is it tidy_qpcr.py's .summary.tsv?)")
+  x[is.na(dose), dose := ""]; x[is.na(oligo_id), oligo_id := ""]; x[is.na(range_flag), range_flag := ""]
+  x[, readout := ifelse(nzchar(dose), paste0(target, " dose ", dose), target)]
+  d <- x[role == "oligo" & !is.na(log2_fold), .N, by = .(readout, oligo_id)][N > 1]
+  if (nrow(d)) die(f, ": more than one condition per oligo and readout, e.g. ", d$oligo_id[1], " in ", d$readout[1])
+  x[, replicate := nm]
+  x[, .(replicate, readout, target, dose, condition, sample, role, oligo_id, log2_fold, range_flag)]
+}
+qr <- rbindlist(Map(read_rep, qpcr_fs, rep_names))
+for (nm in rep_names) if (!qr[replicate == nm & role == "oligo" & !is.na(log2_fold), .N])
+  die("no oligo conditions with a fold in replicate ", nm, " (", qpcr_fs[match(nm, rep_names)], ")")
+## every replicate should hold the same oligo x readout cells; missing cells are averaged over fewer replicates
+cells <- unique(qr[!is.na(log2_fold), .(readout, condition, role, oligo_id)])
+have <- qr[!is.na(log2_fold), .(n_replicates = .N), by = .(readout, condition, role, oligo_id)]
+short <- have[n_replicates < length(rep_names)]
+if (nrow(short)) say("WARNING: ", nrow(short), " of ", nrow(cells), " condition x readout cells lack a fold in ",
+                     "some replicate and are averaged over fewer: ",
+                     paste(head(paste(short$condition, short$readout, sep = " / "), 10), collapse = ", "),
+                     if (nrow(short) > 10) ", ..." else "")
+mean_reps <- function(x) x[!is.na(log2_fold), .(
+  log2_fold = mean(log2_fold), log2_fold_sd = if (.N > 1) sd(log2_fold) else NA_real_, n_replicates = .N,
+  range_flag = paste(replicate[range_flag != ""], collapse = ",")),
+  by = .(readout, condition, sample, role, oligo_id)]
+q <- mean_reps(qr)
+qo <- q[role == "oligo"]
 miss <- setdiff(unique(qo$oligo_id), ol$oligo_id)
 if (length(miss)) die("oligo_id(s) in the qPCR table but not in ", fa_f, ": ", paste(miss, collapse = ", "))
 dup <- qo[, .N, by = .(readout, oligo_id)][N > 1]
@@ -109,16 +154,40 @@ if (length(unused)) say("NOTE: ", length(unused), " oligo(s) in the FASTA have n
                         paste(unused, collapse = ", "))
 readouts <- unique(qo$readout)
 say(length(readouts), " readouts (", paste(readouts, collapse = "; "), "), ",
-    uniqueN(qo$oligo_id), " oligos")
+    uniqueN(qo$oligo_id), " oligos, ", length(rep_names), " replicate(s) (", paste(rep_names, collapse = ", "),
+    ") averaged as mean log2 fold")
 
-## controls: positive controls should beat every negative control of the same readout
-ctl <- q[role != "oligo" & !is.na(log2_fold), .(readout, condition, sample, role, log2_fold, range_flag)]
-for (r in unique(ctl$readout)) {
-  pos <- ctl[readout == r & role == "positive_control"]; neg <- ctl[readout == r & role == "negative_control"]
+## agreement between replicates, per readout (oligos only): Spearman and Pearson over the oligos both measured
+agree <- data.table()
+if (length(rep_names) > 1) {
+  ro <- qr[role == "oligo" & !is.na(log2_fold)]
+  for (r in readouts) for (i in seq_along(rep_names)[-length(rep_names)]) for (j in (i + 1):length(rep_names)) {
+    m <- merge(ro[readout == r & replicate == rep_names[i], .(oligo_id, a = log2_fold)],
+               ro[readout == r & replicate == rep_names[j], .(oligo_id, b = log2_fold)], by = "oligo_id")
+    agree <- rbind(agree, data.table(
+      readout = r, replicate_a = rep_names[i], replicate_b = rep_names[j], n_oligos = nrow(m),
+      spearman_rho = if (nrow(m) > 2) cor(m$a, m$b, method = "spearman") else NA_real_,
+      pearson_r = if (nrow(m) > 2) cor(m$a, m$b) else NA_real_,
+      mean_diff_b_minus_a = if (nrow(m)) mean(m$b - m$a) else NA_real_,
+      sd_diff = if (nrow(m) > 1) sd(m$b - m$a) else NA_real_))
+  }
+  for (k in seq_len(nrow(agree))) say("replicate agreement, ", agree$readout[k], ": ", agree$replicate_a[k], " vs ",
+                                      agree$replicate_b[k], " Spearman rho ", sprintf("%.2f", agree$spearman_rho[k]),
+                                      " over ", agree$n_oligos[k], " oligos")
+}
+
+## controls: positive controls should beat every negative control of the same readout, in the mean and in each
+## replicate
+ctl <- q[role != "oligo", .(readout, condition, sample, role, log2_fold, log2_fold_sd, n_replicates, range_flag)]
+ctl_check <- function(x, what) for (r in unique(x$readout)) {
+  pos <- x[readout == r & role == "positive_control"]; neg <- x[readout == r & role == "negative_control"]
   if (nrow(pos) && nrow(neg) && min(pos$log2_fold) <= max(neg$log2_fold))
-    say("WARNING: ", r, ": a positive control (", paste(pos$condition, collapse = ", "),
+    say("WARNING: ", what, r, ": a positive control (", paste(pos$condition, collapse = ", "),
         ") is not above every negative control (", paste(neg$condition, collapse = ", "), ")")
 }
+ctl_check(ctl, if (length(rep_names) > 1) "mean of replicates, " else "")
+if (length(rep_names) > 1) for (nm in rep_names)
+  ctl_check(qr[replicate == nm & role != "oligo" & !is.na(log2_fold)], paste0(nm, ", "))
 
 ## ---- motif features --------------------------------------------------------------------------------------------
 feat <- fread(feat_f)
@@ -334,20 +403,40 @@ say(pres_res[tested == TRUE, .N], " pattern tests; ", pres_res[tested == TRUE & 
 
 ## ---- tables -------------------------------------------------------------------------------------------------------
 wt <- function(x, f) { fwrite(x, file.path(out, paste0(f, ".tmp")), sep = "\t", na = "NA", quote = FALSE); f }
-act <- dcast(qo, oligo_id ~ readout, value.var = "log2_fold")
-setnames(act, setdiff(names(act), "oligo_id"), paste0("log2_fold: ", setdiff(names(act), "oligo_id")))
-flags <- qo[range_flag != "", .(cq_range_flags = paste(readout, collapse = "; ")), by = oligo_id]
-oa <- merge(ol[, .(oligo_id, header, length, gc_fraction, dup_group, sequence)], act, by = "oligo_id", all.x = TRUE)
+rep_txt <- if (length(rep_names) > 1) sprintf("mean log2 fold of %d replicates", length(rep_names)) else
+  "one transfection each"
+## rank within each readout by mean log2 fold (1 = strongest activation; ties share the average rank), then the
+## median of an oligo's ranks over the readouts it was measured in
+qo[, rank := frank(-log2_fold, ties.method = "average"), by = readout]
+wide <- function(v, pre) {
+  x <- dcast(qo, oligo_id ~ readout, value.var = v)
+  x <- x[, c("oligo_id", readouts), with = FALSE]
+  setnames(x, readouts, paste0(pre, readouts)); x
+}
+act <- Reduce(function(x, y) merge(x, y, by = "oligo_id"),
+              list(wide("log2_fold", "log2_fold: "), wide("log2_fold_sd", "log2_fold_sd: "),
+                   wide("n_replicates", "n_replicates: "), wide("rank", "rank: ")))
+mr <- qo[, .(median_rank = median(rank), n_readouts = .N), by = oligo_id]
+flags <- qo[range_flag != "", .(cq_range_flags = paste0(readout, " (", range_flag, ")", collapse = "; ")), by = oligo_id]
+oa <- merge(ol[, .(oligo_id, header, length, gc_fraction, dup_group, sequence)], mr, by = "oligo_id", all.x = TRUE)
+oa <- merge(oa, act, by = "oligo_id", all.x = TRUE)
 oa <- merge(oa, flags, by = "oligo_id", all.x = TRUE)
 oa[is.na(cq_range_flags), cq_range_flags := ""]
-oa <- oa[order(match(oligo_id, ol$oligo_id))]
+oa <- oa[order(median_rank, match(oligo_id, ol$oligo_id), na.last = TRUE)]
+say("median rank over ", length(readouts), " readouts (1 = strongest): ",
+    paste(head(oa[!is.na(median_rank), sprintf("%s %.1f", oligo_id, median_rank)], 5), collapse = ", "),
+    if (nrow(oa) > 5) ", ..." else "")
+reps_long <- qr[!is.na(log2_fold), .(replicate, readout, condition, sample, role, oligo_id, log2_fold, range_flag)]
+setorder(reps_long, readout, role, condition, replicate)
 files <- c(wt(oa, "oligo_activation.tsv"),
            wt(sc[order(match(oligo_id, ol$oligo_id), family_id), .(oligo_id, family_id, site_count, best_p, best_score, affinity)],
               "oligo_motif_sites.tsv"),
            wt(res, "oligo_motif_association.tsv"),
            wt(ctl, "oligo_controls.tsv"),
+           wt(reps_long, "oligo_activation_replicates.tsv"),
            wt(pairs[order(-jaccard)][, near_duplicate := jaccard >= dup_j], "oligo_near_duplicates.tsv"),
            wt(pres_res, "oligo_motif_patterns.tsv"))
+if (nrow(agree)) files <- c(files, wt(agree, "oligo_replicate_agreement.tsv"))
 
 ## ---- figure: rho per family x readout, both features ----------------------------------------------------------------
 pd <- res[feature %in% c("site_count", "best_score")]
@@ -360,8 +449,8 @@ g <- ggplot(pd, aes(readout, family, fill = spearman_rho)) + geom_tile(colour = 
   scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0, limits = c(-1, 1),
                        na.value = "grey90", name = "Spearman rho") +
   labs(x = NULL, y = NULL, title = "Motif families in transfected oligos vs activation (log2 fold over calibrator)",
-       subtitle = sprintf("%d oligos, one transfection each; no covariates adjusted.\n* q < %g (permutation p, BH per readout and feature); n.t. = not tested (see the table)",
-                          uniqueN(qo$oligo_id), fdr)) +
+       subtitle = sprintf("%d oligos, %s; no covariates adjusted.\n* q < %g (permutation p, BH per readout and feature); n.t. = not tested (see the table)",
+                          uniqueN(qo$oligo_id), rep_txt, fdr)) +
   theme_minimal(base_size = 9) + theme(axis.text.x = element_text(angle = 30, hjust = 1), panel.grid = element_blank(),
                                        plot.title.position = "plot")
 h <- max(3, 1.2 + 0.18 * nrow(feat))
@@ -389,7 +478,7 @@ if (nrow(fp)) {
          title = "Motif presence patterns (families with identical carrier sets merged) vs activation",
          subtitle = sprintf(paste0("Black: Hodges-Lehmann shift with CI (level in the table); diamond: ash-shrunken mean difference.\n",
                                    "* q < %g (permutation p of the median difference, BH per readout). (k/n) = carriers / oligos. ",
-                                   "One transfection per oligo."), fdr)) +
+                                   "%d oligos, %s."), fdr, uniqueN(qo$oligo_id), rep_txt)) +
     theme_minimal(base_size = 9) + theme(plot.title.position = "plot", legend.position = "bottom")
   h2 <- max(3, 1.6 + 0.22 * uniqueN(fp$pattern_id)); w2 <- max(7, 3.5 + 2.2 * length(readouts))
   ggsave(file.path(out, "oligo_motif_patterns.png.tmp"), g2, width = w2, height = h2, dpi = 200, device = "png")
@@ -408,8 +497,8 @@ if (!is.null(reps_f)) {
                          na.value = "grey90", name = "Spearman rho") +
     labs(x = NULL, y = NULL, title = "Motif affinity of transfected oligos vs activation",
          subtitle = sprintf(paste0("Affinity: log10 summed PWM likelihood ratio over all positions, both strands.\n",
-                                   "Never zero, but largely tracks base composition. %d oligos, one transfection each.\n* q < %g ",
-                                   "(permutation p, BH per readout); n.t. = not tested"), uniqueN(qo$oligo_id), fdr)) +
+                                   "Never zero, but largely tracks base composition. %d oligos, %s.\n* q < %g ",
+                                   "(permutation p, BH per readout); n.t. = not tested"), uniqueN(qo$oligo_id), rep_txt, fdr)) +
     theme_minimal(base_size = 9) + theme(axis.text.x = element_text(angle = 30, hjust = 1), panel.grid = element_blank(),
                                          plot.title.position = "plot")
   w3 <- max(6.5, 3 + 0.9 * length(readouts))
@@ -418,10 +507,11 @@ if (!is.null(reps_f)) {
   files <- c(files, "oligo_motif_affinity.png", "oligo_motif_affinity.pdf")
 }
 
-info <- data.table(setting = c("fimo", "fimo_thresh", "features", "qpcr", "oligos", "min_group", "permutations",
+info <- data.table(setting = c("fimo", "fimo_thresh", "features", "qpcr", "replicate_names", "oligos", "min_group", "permutations",
                                "seed", "fdr", "dup_jaccard", "dup_k", "reps", "min_carriers", "exact_max", "pseudo",
                                "n_patterns", "n_oligos", "readouts", "R", "data.table", "ggplot2", "ashr"),
-                   value = c(normalizePath(fimo_f), thr, normalizePath(feat_f), normalizePath(qpcr_f), normalizePath(fa_f),
+                   value = c(normalizePath(fimo_f), thr, normalizePath(feat_f),
+                             paste(normalizePath(qpcr_fs), collapse = ","), paste(rep_names, collapse = ","), normalizePath(fa_f),
                              min_group, B, seed, fdr, dup_j, dup_k, if (is.null(reps_f)) "" else normalizePath(reps_f),
                              min_carr, exact_max, pseudo, nrow(pat), uniqueN(qo$oligo_id), paste(readouts, collapse = "; "),
                              R.version.string, as.character(packageVersion("data.table")),

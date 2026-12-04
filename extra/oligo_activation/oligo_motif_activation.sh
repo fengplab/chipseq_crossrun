@@ -11,10 +11,14 @@
 # Submit from the chipseq_crossrun bundle directory on BeeGFS, with the crossrun conda environment active
 # (fimo comes from it, or from the crossrun's meme_prefix) and a logs/ directory present:
 #   sbatch extra/oligo_activation/oligo_motif_activation.sh --crossrun <outdir> \
-#       --qpcr <PREFIX>.summary.tsv --oligos <oligos.fa> [--out DIR] [options of oligo_motif_activation.R]
+#       --qpcr <PREFIX>.summary.tsv[,<PREFIX2>.summary.tsv...] --oligos <oligos.fa> [--out DIR]
+#       [--replicate-names rep1,rep2...] [options of oligo_motif_activation.R]
 # It is small (FIMO over a few dozen short sequences, then permutations in R): it can also run directly with bash.
 #   --crossrun   the crossrun output folder (motif families, FIMO threshold and MEME Suite prefix are read from it)
-#   --qpcr       PREFIX.summary.tsv written by extra/oligo_activation/tidy_qpcr.py
+#   --qpcr       PREFIX.summary.tsv written by extra/oligo_activation/tidy_qpcr.py; for biological replicates, one
+#                summary per replicate (a separate tidy_qpcr.py run each), comma-separated: the R script averages
+#                log2 fold per oligo and readout over them
+#   --replicate-names  comma-separated names for those files, same order (default rep1,rep2,...)
 #   --oligos     FASTA of the exact transfected sequences (ids = the layout's oligo_id)
 #   --out        output folder (default <outdir>/extra/oligo_activation)
 # Other options (--min-group, --permutations, --seed, --fdr, --dup-jaccard, --dup-k, --min-carriers, --exact-max,
@@ -32,7 +36,7 @@ while [ $# -gt 0 ]; do
         --qpcr) QPCR="$2"; shift 2 ;;
         --oligos) OLIGOS="$2"; shift 2 ;;
         --out) DEST="$2"; shift 2 ;;
-        --min-group|--permutations|--seed|--fdr|--dup-jaccard|--dup-k|--min-carriers|--exact-max|--pseudo)
+        --min-group|--permutations|--seed|--fdr|--dup-jaccard|--dup-k|--min-carriers|--exact-max|--pseudo|--replicate-names)
             PASS+=("$1" "$2"); shift 2 ;;
         -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
@@ -47,12 +51,19 @@ source "$ENVF"
 source "$B/bin/lib.sh"
 REPS="$WORK/motifs/family_reps.meme"
 FEAT="$WORK/motifs/family_rep_features.tsv"
-for f in "$REPS" "$FEAT" "$QPCR" "$OLIGOS"; do
+for f in "$REPS" "$FEAT"; do
     [ -s "$f" ] || { echo "missing or empty: $f (the crossrun must have run through step 05)" >&2; exit 1; }
+done
+[ -s "$OLIGOS" ] || { echo "missing or empty: $OLIGOS" >&2; exit 1; }
+# --qpcr may list several summaries (one per replicate), comma-separated
+IFS=',' read -r -a QPCR_FILES <<< "$QPCR"
+[ "${#QPCR_FILES[@]}" -gt 0 ] || { echo "--qpcr is empty" >&2; exit 1; }
+for f in "${QPCR_FILES[@]}"; do
+    [ -s "$f" ] || { echo "missing or empty qPCR summary: $f" >&2; exit 1; }
 done
 DEST="${DEST:-$OUTDIR/extra/oligo_activation}"
 mkdir -p "$DEST"
-log "oligo motif activation: $(grep -c '^>' "$OLIGOS") oligos, families from $REPS, FIMO site threshold $FIMO_THRESH"
+log "oligo motif activation: $(grep -c '^>' "$OLIGOS") oligos, ${#QPCR_FILES[@]} qPCR replicate(s), families from $REPS, FIMO site threshold $FIMO_THRESH"
 
 # FASTA with bare ids, so FIMO never reads coordinates from the headers; the R script checks ids and bases
 awk '/^>/ { sub(/^>[ \t]*/, ">"); split($0, f, /[ \t]/); print f[1]; next } { gsub(/[ \t\r]/, ""); print toupper($0) }' \
