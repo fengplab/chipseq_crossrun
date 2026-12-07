@@ -1,5 +1,5 @@
 archive
-crossrun_out*
+*crossrun_out*
 .Rhistory
 .DS_Store
 igv
