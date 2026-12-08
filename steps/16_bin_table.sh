@@ -41,38 +41,8 @@ else
 fi
 
 # ---------------------------------------------------------------- 2. motif sites, genome-wide (one FIMO run per family)
-REPS="$WORK/motifs/family_reps.meme"
-[[ -s "$REPS" ]] || { log "ERROR: $REPS missing; run steps 02-04 first"; exit 1; }
-export ROOT B FIMO_THRESH MEME_PREFIX GENOME_FASTA
-python3 - <<'PY'
-import os, sys, hashlib
-sys.path.insert(0, os.path.join(os.environ["ROOT"], "bin"))
-from memelib import read_meme, write_meme
-B = os.environ["B"]
-bg, ms = read_meme(os.path.join(os.path.dirname(B), "motifs", "family_reps.meme"))
-os.makedirs(os.path.join(B, "fimo", "motifs"), exist_ok=True)
-fa = os.environ["GENOME_FASTA"]; th = os.environ.get("FIMO_THRESH", "1e-4")
-with open(os.path.join(B, "fimo", "families.tsv"), "w") as out:
-    out.write("family\tkey\tmeme\n")
-    for m in ms:
-        key = hashlib.md5((repr(m.rows) + fa + str(os.path.getsize(fa)) + th).encode()).hexdigest()[:12]
-        f = os.path.join(B, "fimo", "motifs", f"{m.id}.meme")
-        write_meme(f, [m], bg)
-        out.write(f"{m.id}\t{key}\t{f}\n")
-PY
-export WORK
-fimo_one() {
-    set -euo pipefail
-    local fam="$1" key="$2" meme="$3" out="$B/fimo/$1.$2.tsv.gz"
-    [[ -s "$out" ]] && return 0
-    # FIMO text mode streams every site (no stored-score cap); --skip-matched-sequence keeps the output small
-    $MEME_PREFIX fimo --text --skip-matched-sequence $(pgc_flag fimo) --verbosity 1 --thresh "$FIMO_THRESH" "$meme" "$GENOME_FASTA" \
-        | gzip -c > "$out.tmp" && mv "$out.tmp" "$out"
-}
-export -f fimo_one
-n_fam=$(($(wc -l < "$B/fimo/families.tsv") - 1))
-log "genome-wide FIMO for $n_fam families (cached in $B/fimo)"
-tail -n +2 "$B/fimo/families.tsv" | xargs -P "$THREADS" -n 3 bash -c 'fimo_one "$@"' _
+# the scan itself is shared with step 05 (bin/genome_fimo.sh): whichever step runs first scans, the other reuses it
+bash "$ROOT/bin/genome_fimo.sh" "$1"
 mapfile -t FIMO_FILES < <(tail -n +2 "$B/fimo/families.tsv" | awk -v d="$B/fimo" '{print d "/" $1 "." $2 ".tsv.gz"}')
 if [[ ! -s "$D/sites.tsv.gz" ]] || for f in "${FIMO_FILES[@]}"; do [[ "$f" -nt "$D/sites.tsv.gz" ]] && echo new; done | grep -q new; then
     python3 "$ROOT/bin/bin_table.py" sites --sizes "$SIZES" --bin "$W" --out "$B" --alias "$WORK/annot/chrom_alias.tsv" \
