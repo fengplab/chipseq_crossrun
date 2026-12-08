@@ -14,6 +14,10 @@
 ##   --oligos       FASTA of the transfected sequences; record ids must match the layout's oligo_id column
 ##   --reps         work/motifs/family_reps.meme (needed for the affinity feature; without it affinity is skipped)
 ## Readouts: every target x dose with oligo conditions and a calibrator (log2 fold = -ddCq), analysed separately.
+## Missing data: an oligo without a fold in every readout of every replicate (e.g. all wells undetermined), or in
+##   only one of the FASTA and the qPCR tables, is skipped everywhere with a loud WARNING (in the log and again at
+##   the end) and listed in oligo_skipped.tsv; the run goes on with the rest (at least 3 oligos). A replicate with
+##   no oligo fold at all for a readout still stops the run (a plate or calibrator problem, not a missing oligo).
 ## Replicates: with several --qpcr files, an oligo's activation in a readout is the mean of its log2 folds over the
 ##   replicates that measured it (the geometric mean of the folds); every test below uses that mean. The spread
 ##   (log2_fold_sd, n_replicates) is reported, not used: with few replicates it is not a usable weight. Replicate
@@ -131,11 +135,52 @@ read_rep <- function(f, nm) {
 qr <- rbindlist(Map(read_rep, qpcr_fs, rep_names))
 for (nm in rep_names) if (!qr[replicate == nm & role == "oligo" & !is.na(log2_fold), .N])
   die("no oligo conditions with a fold in replicate ", nm, " (", qpcr_fs[match(nm, rep_names)], ")")
-## every replicate should hold the same oligo x readout cells; missing cells are averaged over fewer replicates
+## ---- missing data ------------------------------------------------------------------------------------------------
+## An oligo is analysed only if every replicate has a fold for it in every readout. An oligo that lacks one (wells
+## undetermined, so tidy_qpcr.py wrote NA; or absent from a replicate's table), that is in a qPCR table but not in
+## the FASTA, or that is in the FASTA but in no qPCR table, is skipped from every readout, view, rank and figure,
+## with a loud warning and a row in oligo_skipped.tsv. Skipping it everywhere keeps one oligo set across the
+## readouts, and no oligo's mean rests on fewer replicates than the others'.
+readouts <- unique(qr[role == "oligo", readout])
+for (nm in rep_names) {
+  lack <- setdiff(readouts, qr[replicate == nm & role == "oligo" & !is.na(log2_fold), unique(readout)])
+  if (length(lack)) die("replicate ", nm, " has no oligo fold at all for readout(s) ", paste(lack, collapse = "; "),
+                        ": check its plates and calibrator (skipping would drop every oligo)")
+}
+qids <- unique(qr[role == "oligo" & nzchar(oligo_id), oligo_id])
+got <- unique(qr[role == "oligo" & !is.na(log2_fold), .(oligo_id, readout, replicate)])
+lack <- CJ(oligo_id = qids, readout = readouts, replicate = rep_names)[!got, on = .(oligo_id, readout, replicate)]
+skip_rows <- function(ids, reason, detail) if (length(ids)) data.table(oligo_id = ids, reason = reason, detail = detail)
+skipped <- rbind(data.table(oligo_id = character(), reason = character(), detail = character()),
+                 if (nrow(lack)) lack[, .(reason = "missing activation data",
+                                          detail = paste0("no fold: ", paste(readout, "in", replicate, collapse = "; "))),
+                                      by = oligo_id],
+                 skip_rows(setdiff(qids, ol$oligo_id), "not in the oligo FASTA", paste("not in", fa_f)),
+                 skip_rows(setdiff(ol$oligo_id, qids), "no activation data", "in the FASTA but in no qPCR table"))
+if (nrow(skipped)) {
+  skipped <- skipped[, .(reason = paste(reason, collapse = " + "), detail = paste(detail, collapse = " | ")), by = oligo_id]
+  setorder(skipped, oligo_id)
+}
+loud_skip <- function() if (nrow(skipped)) {
+  bar <- strrep("!", 100)
+  say(bar)
+  say("WARNING: SKIPPED ", nrow(skipped), " OLIGO(S) - left out of every readout, view, rank and figure ",
+      "(listed in oligo_skipped.tsv):")
+  for (k in seq_len(nrow(skipped))) say("WARNING:   ", skipped$oligo_id[k], ": ", skipped$reason[k], " (",
+                                        skipped$detail[k], ")")
+  say(bar)
+}
+loud_skip()
+qr_all <- copy(qr)
+qr <- qr[!(role == "oligo" & oligo_id %in% skipped$oligo_id)]
+ol_all <- copy(ol)
+ol <- ol[!oligo_id %in% skipped$oligo_id]
+if (nrow(ol) < 3) die("only ", nrow(ol), " oligo(s) left after skipping those with missing data: nothing to correlate")
+## controls may still lack a fold in some replicate: they are averaged over the replicates that have one
 cells <- unique(qr[!is.na(log2_fold), .(readout, condition, role, oligo_id)])
 have <- qr[!is.na(log2_fold), .(n_replicates = .N), by = .(readout, condition, role, oligo_id)]
 short <- have[n_replicates < length(rep_names)]
-if (nrow(short)) say("WARNING: ", nrow(short), " of ", nrow(cells), " condition x readout cells lack a fold in ",
+if (nrow(short)) say("WARNING: ", nrow(short), " control condition x readout cells lack a fold in ",
                      "some replicate and are averaged over fewer: ",
                      paste(head(paste(short$condition, short$readout, sep = " / "), 10), collapse = ", "),
                      if (nrow(short) > 10) ", ..." else "")
@@ -146,12 +191,9 @@ mean_reps <- function(x) x[!is.na(log2_fold), .(
 q <- mean_reps(qr)
 qo <- q[role == "oligo"]
 miss <- setdiff(unique(qo$oligo_id), ol$oligo_id)
-if (length(miss)) die("oligo_id(s) in the qPCR table but not in ", fa_f, ": ", paste(miss, collapse = ", "))
+if (length(miss)) die("internal: oligo_id(s) left in the qPCR table but not in the oligo set: ", paste(miss, collapse = ", "))
 dup <- qo[, .N, by = .(readout, oligo_id)][N > 1]
 if (nrow(dup)) die("more than one condition per oligo and readout, e.g. ", dup$oligo_id[1], " in ", dup$readout[1])
-unused <- setdiff(ol$oligo_id, qo$oligo_id)
-if (length(unused)) say("NOTE: ", length(unused), " oligo(s) in the FASTA have no activation data: ",
-                        paste(unused, collapse = ", "))
 readouts <- unique(qo$readout)
 say(length(readouts), " readouts (", paste(readouts, collapse = "; "), "), ",
     uniqueN(qo$oligo_id), " oligos, ", length(rep_names), " replicate(s) (", paste(rep_names, collapse = ", "),
@@ -198,8 +240,9 @@ for (c in c("motif_id", "sequence_name", "start", "strand", "p-value"))
   if (!c %in% names(fi)) die(fimo_f, " lacks FIMO column ", c)
 setnames(fi, "p-value", "p")
 fi[, sequence_name := sub("::.*$", "", sequence_name)]
-stray <- setdiff(unique(fi$sequence_name), ol$oligo_id)
+stray <- setdiff(unique(fi$sequence_name), ol_all$oligo_id)
 if (length(stray)) die("FIMO reports sequences not in the oligo FASTA: ", paste(head(stray), collapse = ", "))
+fi <- fi[sequence_name %in% ol$oligo_id]                     # skipped oligos are left out of the motif features too
 stray <- setdiff(unique(fi$motif_id), feat$family_id)
 if (length(stray)) die("FIMO reports motifs not in ", feat_f, ": ", paste(head(stray), collapse = ", "))
 grid <- CJ(oligo_id = ol$oligo_id, family_id = feat$family_id)
@@ -403,8 +446,9 @@ say(pres_res[tested == TRUE, .N], " pattern tests; ", pres_res[tested == TRUE & 
 
 ## ---- tables -------------------------------------------------------------------------------------------------------
 wt <- function(x, f) { fwrite(x, file.path(out, paste0(f, ".tmp")), sep = "\t", na = "NA", quote = FALSE); f }
-rep_txt <- if (length(rep_names) > 1) sprintf("mean log2 fold of %d replicates", length(rep_names)) else
-  "one transfection each"
+rep_txt <- paste0(if (length(rep_names) > 1) sprintf("mean log2 fold of %d replicates", length(rep_names)) else
+  "one transfection each", if (nrow(skipped)) sprintf("; %d skipped for missing data (%s)", nrow(skipped),
+  paste(skipped$oligo_id, collapse = ", ")) else "")
 ## rank within each readout by mean log2 fold (1 = strongest activation; ties share the average rank), then the
 ## median of an oligo's ranks over the readouts it was measured in
 qo[, rank := frank(-log2_fold, ties.method = "average"), by = readout]
@@ -426,7 +470,8 @@ oa <- oa[order(median_rank, match(oligo_id, ol$oligo_id), na.last = TRUE)]
 say("median rank over ", length(readouts), " readouts (1 = strongest): ",
     paste(head(oa[!is.na(median_rank), sprintf("%s %.1f", oligo_id, median_rank)], 5), collapse = ", "),
     if (nrow(oa) > 5) ", ..." else "")
-reps_long <- qr[!is.na(log2_fold), .(replicate, readout, condition, sample, role, oligo_id, log2_fold, range_flag)]
+reps_long <- qr_all[, .(replicate, readout, condition, sample, role, oligo_id, log2_fold, range_flag,
+                         skipped = role == "oligo" & oligo_id %in% skipped$oligo_id)]
 setorder(reps_long, readout, role, condition, replicate)
 files <- c(wt(oa, "oligo_activation.tsv"),
            wt(sc[order(match(oligo_id, ol$oligo_id), family_id), .(oligo_id, family_id, site_count, best_p, best_score, affinity)],
@@ -434,6 +479,7 @@ files <- c(wt(oa, "oligo_activation.tsv"),
            wt(res, "oligo_motif_association.tsv"),
            wt(ctl, "oligo_controls.tsv"),
            wt(reps_long, "oligo_activation_replicates.tsv"),
+           wt(skipped, "oligo_skipped.tsv"),
            wt(pairs[order(-jaccard)][, near_duplicate := jaccard >= dup_j], "oligo_near_duplicates.tsv"),
            wt(pres_res, "oligo_motif_patterns.tsv"))
 if (nrow(agree)) files <- c(files, wt(agree, "oligo_replicate_agreement.tsv"))
@@ -509,13 +555,15 @@ if (!is.null(reps_f)) {
 
 info <- data.table(setting = c("fimo", "fimo_thresh", "features", "qpcr", "replicate_names", "oligos", "min_group", "permutations",
                                "seed", "fdr", "dup_jaccard", "dup_k", "reps", "min_carriers", "exact_max", "pseudo",
-                               "n_patterns", "n_oligos", "readouts", "R", "data.table", "ggplot2", "ashr"),
+                               "n_patterns", "n_oligos", "skipped_oligos", "readouts", "R", "data.table", "ggplot2", "ashr"),
                    value = c(normalizePath(fimo_f), thr, normalizePath(feat_f),
                              paste(normalizePath(qpcr_fs), collapse = ","), paste(rep_names, collapse = ","), normalizePath(fa_f),
                              min_group, B, seed, fdr, dup_j, dup_k, if (is.null(reps_f)) "" else normalizePath(reps_f),
-                             min_carr, exact_max, pseudo, nrow(pat), uniqueN(qo$oligo_id), paste(readouts, collapse = "; "),
+                             min_carr, exact_max, pseudo, nrow(pat), uniqueN(qo$oligo_id), paste(skipped$oligo_id, collapse = ","),
+                             paste(readouts, collapse = "; "),
                              R.version.string, as.character(packageVersion("data.table")),
                              as.character(packageVersion("ggplot2")), as.character(packageVersion("ashr"))))
 files <- c(files, wt(info, "run_info.tsv"))
 for (f in files) file.rename(file.path(out, paste0(f, ".tmp")), file.path(out, f))
 say("wrote ", paste(files, collapse = ", "), " to ", out)
+loud_skip()                                                   # again at the end, where it is seen

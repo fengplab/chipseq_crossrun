@@ -23,6 +23,8 @@ which must be on a block of the reference target. dCq = Cq(target) - Cq(referenc
 condition; ddCq = mean dCq - mean dCq of the calibrator condition (same target); log2 fold = -ddCq; fold = 2^-ddCq.
 fold_mean_of_wells is the mean of the per-well folds (2^-(dCq_well - calibrator dCq)), the arithmetic often used in
 spreadsheets, kept only for comparison. Wells without a Cq (undetermined) are counted and left out of the means.
+A condition with no fold (all its wells, or all its calibrator's wells, undetermined) does not stop the run: it is
+written as NA with a loud WARNING, and oligo_motif_activation.R skips that oligo (also with a loud warning).
 Technical triplicates whose Cq spans more than --range-flag (default 0.5) are flagged, never removed.
 
 Usage (cluster, login node, from the bundle directory with the crossrun environment active):
@@ -227,9 +229,22 @@ print(f"[tidy_qpcr] {len(wells)} wells ({n_undet} without Cq) on {len(cache)} pl
       f"{', '.join(targets)} (reference {a.reference}); {len(cond_info)} conditions; "
       f"{sum(1 for s in summary if s['range_flag'])} of {len(summary)} target triplicates flagged "
       f"(Cq range > {a.range_flag})", file=sys.stderr)
-nofold = sorted({s["condition"] for s in summary if s["calibrator"] and s["ddCq"] is None})
+# A condition whose target wells (or whose calibrator's wells) all lack a Cq gets no fold: it is written with NA
+# and announced loudly, and oligo_motif_activation.R skips the oligo. Undetermined can mean the transcript was below
+# detection (a real, very low value) as well as a failed reaction: check the wells before trusting the skip.
+nofold = [s for s in summary if s["calibrator"] and s["ddCq"] is None]
 if nofold:
-    die(f"no fold for {', '.join(nofold)}: their wells or their calibrator's wells have no Cq")
+    bar = "!" * 100
+    print(bar, file=sys.stderr)
+    print(f"[tidy_qpcr] WARNING: NO FOLD FOR {len(nofold)} TARGET x CONDITION(S) - written as NA; "
+          f"oligo_motif_activation.R will skip these oligos:", file=sys.stderr)
+    for s in nofold:
+        why = ("no target well has a Cq" if s["mean_dCq"] is None and s["n_wells"] == s["n_undetermined"]
+               else "no well has both a target and a reference Cq" if s["mean_dCq"] is None
+               else f"calibrator {s['calibrator']} has no dCq")
+        print(f"[tidy_qpcr] WARNING:   {s['target']} {s['condition']} ({s['role']}"
+              f"{', ' + s['oligo_id'] if s['oligo_id'] else ''}): {why}", file=sys.stderr)
+    print(bar, file=sys.stderr)
 
 
 # ---- write ---------------------------------------------------------------------------------------------------
@@ -334,7 +349,7 @@ for i, w in enumerate(wells, 2):
     # helper columns (plain SUMIFS/AVERAGEIFS in Summary, no array formulas): squared deviation of dCq from its
     # condition's mean, and the per-well fold against the calibrator's mean dCq
     ws.cell(i, 18, f'=IF(N{i}="","",(N{i}-AVERAGEIFS($N$2:$N${last},$C$2:$C${last},C{i},$G$2:$G${last},G{i}))^2)').font = ARIAL
-    ws.cell(i, 19, f'=IF(OR(N{i}="",Q{i}=""),"",2^-(N{i}-AVERAGEIFS($N$2:$N${last},$C$2:$C${last},C{i},$G$2:$G${last},Q{i})))').font = ARIAL
+    ws.cell(i, 19, f'=IF(OR(N{i}="",Q{i}=""),"",IFERROR(2^-(N{i}-AVERAGEIFS($N$2:$N${last},$C$2:$C${last},C{i},$G$2:$G${last},Q{i})),""))').font = ARIAL
     ws.cell(i, 18).number_format = "0.000"
     ws.cell(i, 19).number_format = "0.00"
     for j in (11, 13, 14):
@@ -371,17 +386,17 @@ for i, s in enumerate(summary, 4):
     f = {
         8: f"=COUNTIFS({crit})",
         9: f'=COUNTIFS({crit},{K},"<>")',
-        10: f'=IF(I{i}=0,"",AVERAGEIFS({K},{crit}))',
-        11: f'=IF(COUNTIFS({crit},{M},"<>")=0,"",AVERAGEIFS({M},{crit}))',
+        10: f'=IFERROR(AVERAGEIFS({K},{crit}),"")',
+        11: f'=IFERROR(AVERAGEIFS({M},{crit}),"")',
         12: f'=IF(I{i}<2,"",_xlfn.MAXIFS({K},{crit})-_xlfn.MINIFS({K},{crit}))',
         13: f'=IF(L{i}="","",IF(L{i}>$B$1,"CHECK",""))',
-        14: f'=IF(COUNTIFS({crit},{N},"<>")=0,"",AVERAGEIFS({N},{crit}))',
-        15: f'=IF(COUNTIFS({crit},{N},"<>")<2,"",SQRT(SUMIFS({R},{crit})/(COUNTIFS({crit},{N},"<>")-1)))',
-        16: f'=IF(G{i}="","",AVERAGEIFS({N},{T},$A{i},{C},$G{i}))',
-        17: f'=IF(OR(G{i}="",N{i}=""),"",N{i}-P{i})',
+        14: f'=IFERROR(AVERAGEIFS({N},{crit}),"")',
+        15: f'=IFERROR(IF(COUNTIFS({crit},{N},">-1E+300")<2,"",SQRT(SUMIFS({R},{crit})/(COUNTIFS({crit},{N},">-1E+300")-1))),"")',
+        16: f'=IF(G{i}="","",IFERROR(AVERAGEIFS({N},{T},$A{i},{C},$G{i}),""))',
+        17: f'=IF(OR(G{i}="",N{i}="",P{i}=""),"",N{i}-P{i})',
         18: f'=IF(Q{i}="","",-Q{i})',
         19: f'=IF(Q{i}="","",2^-Q{i})',
-        20: f'=IF(Q{i}="","",AVERAGEIFS({S},{crit}))',
+        20: f'=IF(Q{i}="","",IFERROR(AVERAGEIFS({S},{crit}),""))',
     }
     for j, v in f.items():
         c = sm.cell(i, j, v)

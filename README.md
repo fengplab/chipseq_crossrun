@@ -523,6 +523,9 @@ python3 extra/oligo_activation/tidy_qpcr.py --plates plates.tsv --layout layout.
 - Each target well is paired with the reference-gene well at the same block position.
   - dCq per well; ddCq = mean dCq − calibrator mean dCq; log2 fold = −ddCq.
   - Undetermined wells are counted and left out of the means.
+  - A condition with no fold (every well, or every calibrator well, undetermined) does not stop the run: it is
+    written as NA with a loud `WARNING`, and step 2 skips that oligo. Undetermined can mean the transcript was
+    below detection as well as a failed reaction, so check those wells before trusting the skip.
   - Triplicates whose Cq spans more than `--range-flag` are flagged, never removed.
 - Writes `<name>.wells.tsv`, `<name>.summary.tsv`, `<name>.run_info.tsv` and `<name>.xlsx`. The workbook
   holds the same calculation as live formulas, plus the oligo sequences.
@@ -532,11 +535,23 @@ python3 extra/oligo_activation/tidy_qpcr.py --plates plates.tsv --layout layout.
 ```bash
 mkdir -p logs
 sbatch extra/oligo_activation/oligo_motif_activation.sh --crossrun <outdir> \
-    --qpcr <dir>/<name>.summary.tsv --oligos oligos.fa \
-    # [--out DIR] [--min-group 3] [--permutations 10000] [--seed 20261202] [--fdr 0.1] [--dup-jaccard 0.5]
+    --qpcr <dir>/<name>.summary.tsv[,<dir>/<name2>.summary.tsv...] --oligos oligos.fa \
+    # [--replicate-names rep1,rep2] [--out DIR] [--min-group 3] [--permutations 10000] [--seed 20261202] [--fdr 0.1] [--dup-jaccard 0.5]
     # [--min-carriers 2] [--exact-max 200000] [--pseudo 0.1]
 ```
 
+- Biological replicates: run step 1 once per replicate (each calibrated against its own calibrator wells) and
+  give the summaries to `--qpcr`, comma-separated.
+  - Each oligo's value in a readout is the mean log2 fold over the replicates (the geometric mean of the folds);
+    every test and rank uses it.
+  - The spread (`log2_fold_sd`, `n_replicates`) is reported, not used as a weight.
+  - Replicate agreement (Spearman and Pearson per readout) goes to `oligo_replicate_agreement.tsv` and the log.
+- Missing data: an oligo without a fold in every readout of every replicate, or found in only one of the FASTA
+  and the qPCR tables, is skipped from every readout, view, rank and figure.
+  - A loud `WARNING` banner names each skipped oligo and why, at the start of the log and again at the end.
+  - They are listed in `oligo_skipped.tsv` and `run_info.tsv`, and the figure subtitles say how many.
+  - The run stops only if fewer than 3 oligos are left, or if a replicate has no oligo fold at all for a
+    readout (a plate or calibrator problem).
 - FIMO (the crossrun's MEME Suite) scans every family representative over every oligo on both strands.
 - Each readout (target × dose, log2 fold over its calibrator) is analysed separately. Per family, two features
   are each tested by Spearman correlation with the log2 fold:
@@ -569,10 +584,15 @@ sbatch extra/oligo_activation/oligo_motif_activation.sh --crossrun <outdir> \
 - Near-duplicate oligos (canonical 8-mer Jaccard ≥ `--dup-jaccard`) are reported, not merged.
 - Positive controls that do not exceed every negative control of the same readout are reported in the log.
 - No covariates (GC, peak signal, plate position) are adjusted for.
-- With one transfection per condition, the results are a screen over the oligos, not replicated effects.
+- The tests run over the oligos on the replicate means, so the results are a screen over the oligos, not
+  replicated effects. Plate position is the same in every replicate.
 
 Outputs go to `<outdir>/extra/oligo_activation/` (or `--out`):
-- `oligo_activation.tsv`: one row per oligo, with its log2 fold for every readout, GC and near-duplicate group;
+- `oligo_activation.tsv`: one row per analysed oligo, sorted by `median_rank`, with its mean log2 fold, SD,
+  number of replicates and rank (1 = strongest) for every readout, GC and near-duplicate group;
+- `oligo_activation_replicates.tsv`: every replicate's log2 fold, skipped oligos included and marked;
+- `oligo_replicate_agreement.tsv` (two or more replicates): replicate-vs-replicate correlation per readout;
+- `oligo_skipped.tsv`: skipped oligos with the reason (header only when none);
 - `oligo_motif_sites.tsv`: oligo × family site counts, best p and affinity;
 - `oligo_motif_association.tsv`: rho, permutation p, q, groups, and why a test was skipped
   (features `site_count`, `best_score`, `affinity`);

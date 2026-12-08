@@ -19,6 +19,8 @@
 #                summary per replicate (a separate tidy_qpcr.py run each), comma-separated: the R script averages
 #                log2 fold per oligo and readout over them
 #   --replicate-names  comma-separated names for those files, same order (default rep1,rep2,...)
+#   Oligos with missing data (no fold in some readout or replicate, or in only one of the FASTA and the qPCR
+#   tables) are skipped with a loud WARNING and listed in oligo_skipped.tsv; the run goes on with the rest.
 #   --oligos     FASTA of the exact transfected sequences (ids = the layout's oligo_id)
 #   --out        output folder (default <outdir>/extra/oligo_activation)
 # Other options (--min-group, --permutations, --seed, --fdr, --dup-jaccard, --dup-k, --min-carriers, --exact-max,
