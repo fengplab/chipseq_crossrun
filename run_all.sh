@@ -34,7 +34,7 @@ fi
 if (( LAST >= 4 )); then
     [[ -n "$RSCRIPT" ]] || { echo "[preflight] Rscript not found on PATH" >&2; exit 1; }
     if ! "$RSCRIPT" -e '
-        pk <- c("data.table", "ggplot2", "yaml", "pheatmap", "UpSetR", "patchwork", "vegan")
+        pk <- c("data.table", "ggplot2", "yaml", "pheatmap", "UpSetR", "patchwork", "vegan", "igraph")
         for (p in pk) suppressPackageStartupMessages(library(p, character.only = TRUE))
         cat("[preflight] R packages OK; libraries:", paste(.libPaths(), collapse = " "), "\n")' >&2; then
         echo "[preflight] R failed to load its packages (see above)." >&2

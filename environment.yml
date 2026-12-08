@@ -32,3 +32,4 @@ dependencies:
   - r-metafor             # binding models Level 2 (tested with conda-forge r-metafor 5.0.1)
   - r-ashr                # binding models Level 3 (tested with conda-forge r-ashr 2.2.63)
   - r-vegan
+  - r-igraph>=1.6            # Leiden modules (R/module_cluster.R; tested with igraph 1.6.0; UNVERIFIED with the 2.x builds conda-forge now ships)
