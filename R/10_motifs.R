@@ -6,6 +6,7 @@
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
 suppressPackageStartupMessages(library(pheatmap))
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "motif_stats.R"))
+source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "dfam_terms.R"))
 cfg <- args_config()
 mc <- cfg$motifs
 S <- samples_dt(cfg)
@@ -208,6 +209,27 @@ if (file.exists(rcf) && file.info(rcf)$size > 0) {
       sum(rc$repeat_consensus_identity != "ambiguous"), " of ", nrow(rc), " families named")
 }
 
+## ---- table02i / table02j: genome-wide motif sites by CenSat class and by chromosome ------------------------------
+## (step 05, motifs.genome_sites: every family representative scanned over the whole genome; site midpoints; in peaks =
+## midpoint in any sample's peak). Classes and chromosomes of a family must add up to the same total.
+gsf <- file.path(cfg$work, "scan", c("genome_sites.by_censat.tsv", "genome_sites.by_chrom.tsv"))
+if (all(file.exists(gsf))) {
+  gs_cen <- fread(gsf[1], na.strings = "NA"); gs_chr <- fread(gsf[2], na.strings = "NA")
+  chk <- merge(gs_cen[, .(by_class = sum(n_sites), total = total_sites[1]), by = family_id],
+               gs_chr[, .(by_chrom = sum(n_sites)), by = family_id], by = "family_id", all = TRUE)
+  bad <- chk[is.na(by_class) | is.na(by_chrom) | by_class != by_chrom | by_class != total]
+  if (nrow(bad)) stop("genome-wide site tables disagree for ", paste(bad$family_id, collapse = ", "),
+                      ": sites by CenSat class, by chromosome and the family total differ (rerun step 05)")
+  wt(gs_cen, cfg, "table02i_genome_sites_by_censat")
+  wt(gs_chr, cfg, "table02j_genome_sites_by_chromosome")
+  msg("genome-wide sites: ", format(sum(chk$total), big.mark = ","), " over ", nrow(chk), " families; ",
+      sprintf("%.1f%%", 100 * sum(gs_cen$n_sites_in_peaks) / max(1, sum(gs_cen$n_sites))), " in peaks")
+} else {
+  for (t in c("table02i_genome_sites_by_censat", "table02j_genome_sites_by_chromosome"))
+    unlink(file.path(cfg$tables, paste0(t, ".tsv")))
+  msg("NOTE: no genome-wide site tables (motifs.genome_sites is false, or step 05 has not run since it was turned on)")
+}
+
 pooled <- prev[, .(samples_discovered_denovo = sum(discovered_denovo), samples_detected = sum(detected),
                    n_samples = .N, median_pct_peaks = median(pct_peaks),
                    mean_sites_per_hit_peak = sum(n_sites) / pmax(sum(n_hit), 1),
@@ -238,12 +260,92 @@ setorder(t2, -samples_detected, -samples_discovered_denovo, -median_pct_peaks)
 ## co-occupancy modules (step 05, motifs.family_cooccupancy_mode: modules): families grouped, not merged
 mods_f <- file.path(cfg$work, "motifs", "family_modules.tsv")
 mods <- if (file.exists(mods_f)) fread(mods_f, na.strings = "NA") else NULL
+mod_extra <- c("table02k_module_overlap", "table02l_module_resolution_sweep")
 if (!is.null(mods)) {
-  t2 <- merge(t2, mods[, .(family_id, module_id, module_size, module_families)], by = "family_id", all.x = TRUE)
-  mp <- fread(file.path(cfg$work, "motifs", "family_module_pairs.tsv"))
+  ## one row per membership (motifs.family_modules method leiden: a family can also be a secondary member of other
+  ## modules); table02 carries the primary module and lists the secondary ones
+  if (!"membership" %in% names(mods)) mods[, membership := fifelse(is.na(module_id), "none", "primary")]
+  sec <- mods[membership == "secondary", .(secondary_modules = paste(sort(module_id), collapse = ",")), by = family_id]
+  t2 <- merge(t2, mods[membership != "secondary", .(family_id, module_id, module_size, module_families)], by = "family_id", all.x = TRUE)
+  t2 <- merge(t2, sec, by = "family_id", all.x = TRUE)
+  if ("stability" %in% names(mods)) t2 <- merge(t2, mods[membership != "secondary", .(family_id, module_stability = stability)],
+                                                by = "family_id", all.x = TRUE)
+  mp <- fread(file.path(cfg$work, "motifs", "family_module_pairs.tsv"), na.strings = "NA")
   wt(mp, cfg, "table02d_family_modules")
-} else unlink(file.path(cfg$tables, "table02d_family_modules.tsv"))
+  for (x in list(c("family_module_overlap.tsv", mod_extra[1]), c("family_module_sweep.tsv", mod_extra[2]))) {
+    f <- file.path(cfg$work, "motifs", x[1])
+    if (file.exists(f)) wt(fread(f, na.strings = "NA"), cfg, x[2]) else unlink(file.path(cfg$tables, paste0(x[2], ".tsv")))
+  }
+} else unlink(file.path(cfg$tables, paste0(c("table02d_family_modules", mod_extra), ".tsv")))
 wt(t2, cfg, "table02_repeat_likeness")
+
+## ---- table02g / table02h, Figure 19: Dfam term enrichment per module (R/dfam_terms.R; motifs.dfam_terms) ---------
+dt_cfg <- mc$dfam_terms %||% list()
+dt_tabs <- c("table02g_dfam_module_terms", "table02h_dfam_universal")
+if (!isFALSE(dt_cfg$enabled) && exists("dfam") && nrow(dfam) && !is.null(cfg$repeat_consensus_fasta)) {
+  cons <- read_consensus_fasta(cfg$repeat_consensus_fasta)
+  widths <- unique(feat[, .(family_id, width)])
+  if (is.null(mods)) msg("NOTE: no co-occupancy modules (motifs.family_cooccupancy_min is null): Dfam terms are tested ",
+                         "for each family on its own")
+  dt_null <- dt_cfg$null_model %||% "families"
+  dtr <- dfam_module_terms(dfam, cons, widths, mods, B = as.integer(dt_cfg$permutations %||% 10000),
+                           seed = as.integer(dt_cfg$seed %||% 7), fdr = as.numeric(dt_cfg$fdr %||% 0.05),
+                           min_term_seqs = as.integer(dt_cfg$min_term_seqs %||% 3),
+                           universal_p = as.numeric(dt_cfg$universal_p %||% 0.01),
+                           universal_frac = as.numeric(dt_cfg$universal_frac %||% 0.75),
+                           null = dt_null, exact_max = as.integer(dt_cfg$exact_max %||% 20000))
+  dtt <- dtr$terms; dtu <- dtr$universal
+  wt(dtt, cfg, "table02g_dfam_module_terms")
+  wt(dtu[n_families_matched > 0], cfg, "table02h_dfam_universal")
+  fdr19 <- as.numeric(dt_cfg$fdr %||% 0.05)
+  ## resolution floor of the families null: say so loudly when no test could reach the FDR
+  if (dt_null == "families") {
+    best_q <- dtt[status == "tested", .(q_floor = min(min_possible_p) * .N), by = level]
+    for (i in seq_len(nrow(best_q))) if (best_q$q_floor[i] > fdr19)
+      msg("WARNING: Dfam terms, level ", best_q$level[i], ": with null 'families' the smallest possible p (",
+          signif(min(dtt[level == best_q$level[i] & status == "tested", min_possible_p]), 3),
+          ") times the number of tests exceeds fdr ", fdr19, ", so even the strongest module x term may not pass ",
+          "BH. Larger modules help; motifs.dfam_terms.null_model: sequences gives finer p-values (see the README)")
+  }
+  msg("Dfam terms (null ", dt_null, "): ", length(dtr$modules), " modules; ",
+      dtt[level == "class_family" & significant == TRUE, .N], " module x class/family and ",
+      dtt[level == "class" & significant == TRUE, .N], " module x class enrichments at q < ", fdr19, "; ",
+      dtu[universal == TRUE, .N], " universal consensus sequences")
+  ## Figure 19: module x term, z of the enrichment; terms significant in >= 1 module (else the 25 best p)
+  sigt <- dtt[significant == TRUE, unique(paste(level, term))]
+  if (!length(sigt)) sigt <- head(dtt[status == "tested"][order(p), unique(paste(level, term))], 25)
+  pd <- dtt[paste(level, term) %in% sigt]
+  if (nrow(pd)) {
+    pd[, lev := factor(ifelse(level == "class_family", "Dfam class/family", "Dfam class"),
+                       levels = c("Dfam class/family", "Dfam class"))]
+    pd[, cls := sub("/.*$", "", term)]
+    pd[, term_f := factor(term, levels = rev(unique(pd[order(cls, term), term])))]
+    pd[, mod_lab := fifelse(n_families > 1, sprintf("%s\n(%s)", module_id, gsub("\\+", " ", families)), module_id)]
+    pd[, mark := fifelse(significant, "*", fifelse(grepl("implied", status), "i", ""))]
+    lim19 <- max(2, quantile(abs(pd$z), 0.98, na.rm = TRUE))
+    p19 <- ggplot(pd, aes(mod_lab, term_f, fill = pmax(-lim19, pmin(lim19, z)))) + geom_tile(colour = "white") +
+      geom_text(aes(label = mark), size = 3) + facet_grid(lev ~ ., scales = "free_y", space = "free_y") +
+      scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0, na.value = "grey90",
+                           limits = c(-lim19, lim19), name = "Enrichment\n(z vs null)") +
+      labs(x = "Module (families)", y = NULL,
+           title = "Dfam repeat groups matched by each module's motifs",
+           subtitle = sprintf("Length-corrected FIMO scores; null: %s; * q < %g (BH per level)\ni = class implied by a significant class/family (elim); grey = not tested",
+                              dt_null, fdr19)) +
+      theme_minimal(base_size = 9) + theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 7),
+                                           panel.grid = element_blank(), plot.title.position = "plot")
+    save_plot(p19, cfg, "fig19_dfam_module_terms", max(7, 3 + 0.35 * uniqueN(pd$mod_lab)), max(4, 2 + 0.2 * uniqueN(pd$term)))
+    fig_note(cfg, "fig19_dfam_module_terms",
+             sprintf("%d modules x %d terms shown (%s); %d consensus sequences in the library, %d universal (matched by >= %g%% of families at length-corrected p <= %g).",
+                     uniqueN(pd$module_id), uniqueN(pd$term),
+                     if (dtt[significant == TRUE, .N]) "terms significant in at least one module" else "no term significant: the 25 smallest p",
+                     nrow(cons), dtu[universal == TRUE, .N], 100 * as.numeric(dt_cfg$universal_frac %||% 0.75),
+                     as.numeric(dt_cfg$universal_p %||% 0.01)))
+  }
+} else {
+  unlink(file.path(cfg$tables, paste0(dt_tabs, ".tsv")))
+  unlink(file.path(cfg$figures, paste0("fig19_dfam_module_terms.", c("png", "pdf"))))
+  if (!isFALSE(dt_cfg$enabled)) msg("NOTE: no Dfam term enrichment (needs repeat_consensus_fasta and Dfam matches)")
+}
 
 ## ---------------- figures ---------------------------------------------------------------------------
 ## Fig 1: prevalence heatmap (no row-annotation key; sample metadata only, no run ID).
@@ -309,7 +411,50 @@ if (nrow(per3)) {
 }
 
 ## ---------------- Figure 17: co-occupancy modules of the families --------------------------------------
-if (!is.null(mods) && exists("mp") && nrow(mp)) {
+lay_f <- file.path(cfg$work, "motifs", "family_module_layout.tsv")
+if (!is.null(mods) && exists("mp") && nrow(mp) && "combined" %in% names(mp) && file.exists(lay_f)) {
+  ## Figure 17 (method leiden): (a) network of families, edges = combined similarity >= min_edge, colour = primary
+  ## module, ring = also a secondary member; (b) module x module: mean combined similarity, number of shared families
+  ly <- fread(lay_f, na.strings = "NA")
+  fmc <- mc$family_modules %||% list(); me17 <- as.numeric(fmc[["min_edge"]] %||% 0.1)
+  ed <- merge(merge(mp[!is.na(combined) & combined >= me17, .(family_a, family_b, combined)],
+                    ly[, .(family_a = family_id, x1 = x, y1 = y)], by = "family_a"),
+              ly[, .(family_b = family_id, x2 = x, y2 = y)], by = "family_b")
+  nd <- merge(ly, mods[membership != "secondary", .(family_id, stability)], by = "family_id", all.x = TRUE)
+  nd[, module := fifelse(is.na(module_id), "none", module_id)]
+  nd[, secondary := family_id %in% mods[membership == "secondary", family_id]]
+  pal17 <- c(setNames(grDevices::hcl.colors(max(1, uniqueN(na.omit(nd$module_id))), "Dark 3"), sort(unique(na.omit(nd$module_id)))), none = "grey70")
+  pa <- ggplot() +
+    geom_segment(data = ed, aes(x1, y1, xend = x2, yend = y2, linewidth = combined), colour = "grey60", alpha = 0.6) +
+    geom_point(data = nd[secondary == TRUE], aes(x, y), shape = 21, size = 7, stroke = 1.1, colour = "black", fill = NA) +
+    geom_point(data = nd, aes(x, y, colour = module), size = 5) +
+    geom_text(data = nd, aes(x, y, label = family_id), size = 2.2, vjust = -1.6) +
+    scale_colour_manual(values = pal17, name = "Module") + scale_linewidth(range = c(0.2, 2.2), name = "Combined\nsimilarity") +
+    labs(title = "a  Families (ring: also a secondary member of another module)", x = NULL, y = NULL) +
+    theme_void(base_size = 9) + theme(plot.title = element_text(size = 9))
+  ov <- if (file.exists(f <- file.path(cfg$work, "motifs", "family_module_overlap.tsv"))) fread(f, na.strings = "NA") else data.table()
+  plots17 <- list(pa)
+  if (nrow(ov)) {
+    ov[, lab := fifelse(module_a == module_b, sprintf("%.2f\n(n=%d)", mean_combined, shared_families),
+                        fifelse(shared_families > 0, sprintf("%.2f\n%d shared", mean_combined, shared_families), sprintf("%.2f", mean_combined)))]
+    pb <- ggplot(ov, aes(module_a, factor(module_b, levels = rev(sort(unique(module_b)))), fill = mean_combined)) +
+      geom_tile(colour = "white") + geom_text(aes(label = lab), size = 2.3) +
+      scale_fill_gradient(low = "white", high = "#B2182B", limits = c(0, 1), name = "Mean combined\nsimilarity") +
+      labs(title = "b  Module overlap (diagonal: within the module)", x = NULL, y = NULL) +
+      theme_minimal(base_size = 9) + theme(panel.grid = element_blank(), plot.title = element_text(size = 9))
+    plots17 <- c(plots17, list(pb))
+  }
+  p17 <- patchwork::wrap_plots(plots17, ncol = length(plots17), widths = c(1.4, rep(1, length(plots17) - 1)))
+  nmod <- uniqueN(na.omit(mods$module_id))
+  save_plot(p17, cfg, "fig17_family_modules", 7 + 0.35 * nmod + 0.1 * nrow(ly), max(5, 3 + 0.08 * nrow(ly)))
+  sw <- if (file.exists(f <- file.path(cfg$work, "motifs", "family_module_sweep.tsv"))) fread(f) else data.table()
+  fig_note(cfg, "fig17_family_modules",
+           sprintf("%d families, %d modules (%d families in modules, %d secondary memberships); Leiden at resolution %s (%s); edges shown at combined similarity >= %g.",
+                   nrow(ly), nmod, mods[membership == "primary", .N], mods[membership == "secondary", .N],
+                   if (nrow(sw) && sw[chosen == TRUE, .N]) sw[chosen == TRUE, resolution] else "none",
+                   if (nrow(sw) && sw[chosen == TRUE, .N]) sprintf("mean ARI %.2f over resamples", sw[chosen == TRUE, mean_ari]) else "no modules",
+                   me17))
+} else if (!is.null(mods) && exists("mp") && nrow(mp) && "similarity" %in% names(mp)) {
   cmp <- mods[compared == TRUE]
   ord <- cmp[order(module_size * -1, module_id, family_id), family_id]
   m <- rbind(mp[, .(a = family_a, b = family_b, similarity)], mp[, .(a = family_b, b = family_a, similarity)],

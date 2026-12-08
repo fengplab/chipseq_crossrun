@@ -12,6 +12,7 @@ bm_settings <- function(cfg) {
     families = bm$families %||% "detected",            # detected | all | list of family ids
     max_families = as.integer(bm$max_families %||% 50),
     count_transform = bm$count_transform %||% "log2p1",  # log2p1 | raw | presence
+    model_classes = bm$model_classes %||% "censat",    # censat | censat_repeatmasker: the repeat classes the models use
     gc_bins = as.integer(bm$gc_bins %||% 10),          # GC strata: quantile bins over the filtered bins
     mappability_breaks = as.numeric(unlist(bm$mappability_breaks %||% c(0.25, 0.5, 0.9))),
     min_bins_per_class = as.integer(bm$min_bins_per_class %||% 1000),
@@ -29,6 +30,8 @@ bm_settings <- function(cfg) {
     seed = as.integer(bm$seed %||% 7))
   bad <- setdiff(s$arms, c("all", "uniq")); if (length(bad)) stop("binding_models.arms: unknown read version(s) ", paste(bad, collapse = ", "), " (use all, uniq)")
   if (!s$count_transform %in% c("log2p1", "raw", "presence")) stop("binding_models.count_transform must be log2p1, raw or presence")
+  if (!s$model_classes %in% c("censat", "censat_repeatmasker"))
+    stop("binding_models.model_classes must be censat or censat_repeatmasker")
   if (!s$level1_mode %in% c("slurm", "inline")) stop("binding_models.level1_mode must be slurm or inline")
   if (s$validation_folds < 2) stop("binding_models.validation_folds must be at least 2")
   s
@@ -95,8 +98,11 @@ load_model_annot <- function(cfg, B, s) {
   if (file.exists(f <- file.path(ann, "exclude.bed")) && file.size(f) > 0) A[, keep_seq := keep_seq & !inreg(f)]
   ## clusters: a satellite array, or a fixed-size block of the chromosome outside arrays
   A[, cluster := fifelse(!is.na(array_id) & array_id >= 0, paste0("a", array_id), paste0(chrom, ":", start %/% s$nonarray_block))]
-  A[, class_name := fifelse(is.na(class_name), "none", class_name)]
   A[, is_censat := !is.na(class_source) & class_source == "censat"]
+  ## model_classes censat: RepeatMasker classes are not used; every bin outside CenSat is one class, outside_censat.
+  ## censat_repeatmasker: bins outside CenSat keep their RepeatMasker class (by bin midpoint), the rest are 'none'.
+  if (s$model_classes == "censat") A[, class_name := fifelse(is_censat, class_name, "outside_censat")]
+  A[, class_name := fifelse(is.na(class_name), "none", class_name)]
   A
 }
 

@@ -10,6 +10,9 @@
 #   work/known/sea/<s>.sea.tsv                                   SEA of every known motif per sample
 #   work/known/known_motif_index.tsv
 #   work/motifs/reps_vs_repeat_consensus.tsv                     (if repeat_consensus_fasta given)
+#   work/scan/genome_sites.{by_censat,by_chrom,run_info}.tsv     genome-wide sites per family by CenSat class and
+#                                                                chromosome, in and outside peaks (motifs.genome_sites)
+#   work/bins/fimo/                                              the genome-wide FIMO scans (shared with step 16)
 source "$1"; source "$(dirname "$0")/../bin/lib.sh"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$WORK/scan" "$WORK/known/sea"
@@ -212,20 +215,80 @@ else
     rm -f "$WORK"/scan/*.ir_summary.tsv "$WORK"/scan/*.ir_windows.tsv "$WORK"/scan/*.ir_list.tsv.gz "$WORK"/scan/*.ir.stamp
 fi
 
-# Co-occupancy modules of the final families (motifs.family_cooccupancy_mode: modules): families whose sites sit on
-# the same positions of the peak windows are grouped, never merged. Sites are BED (0-based half-open) on both sides.
-MODS="$WORK/motifs/family_modules.tsv"
-if [[ -n "${FAMILY_COOCC_MIN:-}" && "$FAMILY_COOCC_MODE" == "modules" ]]; then
-    site_files=()
+# Genome-wide motif sites (motifs.genome_sites): every family representative is scanned over the whole genome with
+# FIMO (bin/genome_fimo.sh; cached per motif, genome and fimo_thresh, and reused by step 16), then counted by CenSat
+# class and by chromosome, in and outside the peaks of any sample (bin/genome_sites.py; site midpoints, BED rules).
+GS="$WORK/scan/genome_sites"
+if [[ -n "${GENOME_SITES:-}" ]]; then
+    [[ -s "$WORK/annot/censat.class.bed" ]] || { log "ERROR: $WORK/annot/censat.class.bed missing (step 01)"; exit 1; }
+    bash "$ROOT/bin/genome_fimo.sh" "$1"
+    peak_files=()
     while read -r s _; do
-        [[ -s "$WORK/scan/$s.peaks.sites.bed.gz" ]] && site_files+=("$WORK/scan/$s.peaks.sites.bed.gz")
+        [[ -s "$WORK/peaks/$s.bed5" ]] || { log "ERROR: $WORK/peaks/$s.bed5 missing (step 01)"; exit 1; }
+        peak_files+=("$WORK/peaks/$s.bed5")
     done < <(sample_col sample_id)
+    stamp="$(md5sum < "$WORK/bins/fimo/families.tsv" | cut -c1-12);$(md5sum < "$WORK/annot/censat.class.bed" | cut -c1-12);$(cat "${peak_files[@]}" | md5sum | cut -c1-12);$HOST_EXCLUDE;$(md5sum < "$ROOT/bin/genome_sites.py" | cut -c1-12)"
+    if [[ ! -s "$GS.by_censat.tsv" || ! -f "$GS.stamp" || "$(cat "$GS.stamp")" != "$stamp" ]]; then
+        log "genome-wide sites by CenSat class and chromosome ($(($(wc -l < "$WORK/bins/fimo/families.tsv") - 1)) families, ${#peak_files[@]} peak files)"
+        # shellcheck disable=SC2086
+        python3 "$ROOT/bin/genome_sites.py" --families "$WORK/bins/fimo/families.tsv" --sizes "$WORK/annot/genome.sizes" \
+            --alias "$WORK/annot/chrom_alias.tsv" --censat "$WORK/annot/censat.class.bed" --peaks "${peak_files[@]}" \
+            --exclude $HOST_EXCLUDE --out "$GS"
+        printf "%s\n" "$stamp" > "$GS.stamp"
+    else
+        log "genome-wide sites: reusing $GS.*"
+    fi
+else
+    rm -f "$GS".by_censat.tsv "$GS".by_chrom.tsv "$GS".run_info.tsv "$GS".stamp   # off: no stale tables
+fi
+
+# Co-occupancy modules of the final families (motifs.family_cooccupancy_mode: modules): families are grouped, never
+# merged. motifs.family_modules.method:
+#   leiden   (default) combined evidence per pair (bin/module_evidence.py: genome-wide site co-occupancy, fixed offset
+#            between sites, wide-window spacing periodicity, Tomtom similarity), Leiden at the most stable resolution
+#            over genome-block resamples, secondary memberships (R/module_cluster.R)
+#   linkage  the earlier rule: site co-occupancy in the peak windows, average linkage cut at family_cooccupancy_min
+MODS="$WORK/motifs/family_modules.tsv"
+MOD_EXTRA=("$WORK/motifs/family_module_sweep.tsv" "$WORK/motifs/family_module_layout.tsv" "$WORK/motifs/family_module_overlap.tsv")
+site_files=()
+while read -r s _; do
+    [[ -s "$WORK/scan/$s.peaks.sites.bed.gz" ]] && site_files+=("$WORK/scan/$s.peaks.sites.bed.gz")
+done < <(sample_col sample_id)
+if [[ "$FAMILY_COOCC_MODE" == "modules" && "${FAMILY_MODULES_METHOD:-leiden}" == "leiden" ]]; then
+    bash "$ROOT/bin/genome_fimo.sh" "$1"                               # cached; shared with the genome-site tables
+    spc=()
+    if [[ -n "${SPACING_FLANK:-}" ]]; then
+        for f in "$WORK"/scan/*.wide.spacing.tsv; do [[ -s "$f" ]] && spc+=("$f"); done
+    else
+        log "WARNING: motifs.spacing_flank is not set: module periodicity uses the standard peak-window spacing"
+        for f in "$WORK"/scan/*.peaks.spacing.tsv; do [[ -s "$f" ]] && spc+=("$f"); done
+    fi
+    EV="$WORK/motifs/module_evidence"
+    stamp="$(md5sum < "$WORK/bins/fimo/families.tsv" | cut -c1-12);$(cat ${spc[@]+"${spc[@]}"} /dev/null | md5sum | cut -c1-12);$(md5sum < "$WORK/motifs/tomtom_all_vs_all.tsv" | cut -c1-12);$(md5sum < "$FEAT" | cut -c1-12);$FM_WEIGHTS;$FM_OFFSET_WINDOW;$FM_OFFSET_MAX_SITES;$FM_MIN_OFFSET_PAIRS;$FM_MIN_SPACINGS;$FM_BLOCK;$FM_RESAMPLES;$FM_SEED;$FAMILY_COOCC_OVERLAP;$FAMILY_COOCC_CONTAINMENT;$FAMILY_COOCC_FLOOR;$FAMILY_EVALUE;$HOST_EXCLUDE;$(cat "$ROOT/bin/module_evidence.py" "$ROOT/bin/cooccupancy.py" | md5sum | cut -c1-12)"
+    if [[ ! -s "$EV.pairs.tsv" || ! -f "$EV.stamp" || "$(cat "$EV.stamp")" != "$stamp" ]]; then
+        log "module evidence: genome-wide co-occupancy, fixed offset (window $FM_OFFSET_WINDOW bp), periodicity (${#spc[@]} spacing files), Tomtom; $FM_RESAMPLES resamples of $FM_BLOCK bp blocks; weights $FM_WEIGHTS"
+        # shellcheck disable=SC2086
+        python3 "$ROOT/bin/module_evidence.py" --families "$WORK/bins/fimo/families.tsv" --sizes "$WORK/annot/genome.sizes" \
+            --alias "$WORK/annot/chrom_alias.tsv" --exclude $HOST_EXCLUDE --features "$FEAT" \
+            --tomtom "$WORK/motifs/tomtom_all_vs_all.tsv" --family-evalue "$FAMILY_EVALUE" --spacing ${spc[@]+"${spc[@]}"} \
+            --peak-sites ${site_files[@]+"${site_files[@]}"} --overlap "$FAMILY_COOCC_OVERLAP" --containment "$FAMILY_COOCC_CONTAINMENT" \
+            --floor "$FAMILY_COOCC_FLOOR" --offset-window "$FM_OFFSET_WINDOW" --offset-max-sites "$FM_OFFSET_MAX_SITES" \
+            --min-offset-pairs "$FM_MIN_OFFSET_PAIRS" --min-spacings "$FM_MIN_SPACINGS" --block "$FM_BLOCK" \
+            --resamples "$FM_RESAMPLES" --weights "$FM_WEIGHTS" --seed "$FM_SEED" --out "$EV"
+        printf "%s\n" "$stamp" > "$EV.stamp"
+    else
+        log "module evidence: reusing $EV.*"
+    fi
+    Rscript "$ROOT/R/module_cluster.R" "$CONFIG_YAML" "$EV" "$WORK/motifs"
+elif [[ "$FAMILY_COOCC_MODE" == "modules" && -n "${FAMILY_COOCC_MIN:-}" ]]; then
     [[ ${#site_files[@]} -gt 0 ]] || { log "ERROR: no site files for the co-occupancy modules"; exit 1; }
-    log "co-occupancy modules of the families (similarity >= $FAMILY_COOCC_MIN; containment rule ${FAMILY_COOCC_CONTAINMENT}, 0 = off; floor ${FAMILY_COOCC_FLOOR})"
+    rm -f "${MOD_EXTRA[@]}"
+    log "co-occupancy modules of the families (linkage; similarity >= $FAMILY_COOCC_MIN; containment rule ${FAMILY_COOCC_CONTAINMENT}, 0 = off; floor ${FAMILY_COOCC_FLOOR})"
     python3 "$ROOT/bin/cooccupancy.py" modules --families "$WORK/motifs/families.tsv" --sites "${site_files[@]}" \
         --threshold "$FAMILY_COOCC_MIN" --overlap "$FAMILY_COOCC_OVERLAP" \
         --containment "$FAMILY_COOCC_CONTAINMENT" --floor "$FAMILY_COOCC_FLOOR" \
         --pairs-out "$WORK/motifs/family_module_pairs.tsv" --out "$MODS"
 else
-    rm -f "$MODS" "$WORK/motifs/family_module_pairs.tsv"   # off: no stale modules from an earlier run
+    rm -f "$MODS" "$WORK/motifs/family_module_pairs.tsv" "${MOD_EXTRA[@]}"   # off: no stale modules from an earlier run
 fi
+

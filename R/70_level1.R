@@ -2,7 +2,9 @@
 ##   binding (log2 IP/input per bin) ~ motif counts of every model family | stratum, standard errors clustered by
 ##   satellite array (blocks of binding_models.nonarray_block bp outside arrays).
 ## Fits written (work/models/level1/<sample>__<arm>.coef.tsv):
-##   per_class          one fit per repeat class (CenSat class, RepeatMasker class or 'none'), strata GC x mappability
+##   per_class          one fit per repeat class, strata GC x mappability. Classes (binding_models.model_classes):
+##                      censat (default) = each CenSat class + outside_censat (every other bin, RepeatMasker ignored);
+##                      censat_repeatmasker = CenSat classes, RepeatMasker classes outside CenSat, and 'none' 
 ##   pooled_adjusted    all classes in one fit, strata repeat class x GC x mappability (bins compared within class)
 ##   pooled_unadjusted  all classes in one fit, strata GC x mappability only (the before-and-after comparison)
 ## Held-out arrays (arm in binding_models.validation_arms), <sample>__<arm>.valid.tsv: in each CenSat class with at least
@@ -37,6 +39,7 @@ if (is.null(b)) {
 keep <- A$keep_seq & b$input_ok & is.finite(b$y)
 info[, `:=`(bins_input_ok = sum(A$keep_seq & b$input_ok), bins_used = sum(keep), input_threshold_rpm = signif(b$input_threshold, 4),
             library_ip = b$n_ip, library_input = b$n_input)]
+msg(sid, " ", arm, ": model classes ", s$model_classes, ": ", paste(sort(unique(A$class_name[A$keep_seq])), collapse = ", "))
 msg(sprintf("%s %s: %d bins of %d bp; %d pass the sequence filter, %d also pass the input filter (>= %.3g per million), %d used; %d families",
             sid, arm, nrow(A), info$bin_size, info$bins_seq_ok, info$bins_input_ok, b$input_threshold, info$bins_used, length(fam)))
 if (sum(keep) < s$min_bins_per_class) stop(sid, " ", arm, ": only ", sum(keep), " bins pass the filters")
