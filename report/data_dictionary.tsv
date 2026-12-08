@@ -308,7 +308,7 @@ table06_sample_features	re:^known__(.+)$	log2 SEA enrichment ratio of known moti
 *	@meta	Sample metadata from the manifest column '{col}'.
 *	arm	Read version: all = all reads; uniq = uniquely placed reads only (MAPQ >= bins.unique_mapq).
 *	model	Binding model: per_class = one fit per repeat class; pooled_adjusted = all classes, compared within class; pooled_unadjusted = all classes, repeat class ignored.
-*	class	Repeat class of the fit (CenSat class, RepeatMasker class, or none; ALL for pooled fits).
+*	class	Repeat class of the fit: a CenSat class or outside_censat (binding_models.model_classes: censat, the default); with censat_repeatmasker also RepeatMasker classes and none. ALL for pooled fits.
 *	term	Model term: covariate__level, relative to the covariate's reference level (see design_estimability).
 *	group	Bin group: censat = CenSat bins; other = all other bins.
 *	permutations	Number of permutations of the test.
@@ -429,7 +429,7 @@ design_associations	note	aliased (V >= 0.99) or strongly associated (V >= 0.7).
 models_level1_coefficients	_table_	Binding models, Level 1: every motif-family effect from every sample's fits (one row per sample x read version x model x repeat class x family).
 models_level1_coefficients	arm	Read version: all = all reads; uniq = uniquely placed reads only (MAPQ >= bins.unique_mapq).
 models_level1_coefficients	model	per_class = one fit per repeat class (strata GC x mappability); pooled_adjusted = all classes, strata repeat class x GC x mappability; pooled_unadjusted = all classes, strata GC x mappability only.
-models_level1_coefficients	class	Repeat class of the per-class fit (CenSat class, RepeatMasker class, or none); ALL for the pooled fits.
+models_level1_coefficients	class	Repeat class of the per-class fit: a CenSat class or outside_censat (model_classes censat, the default); with censat_repeatmasker also RepeatMasker classes and none. ALL for the pooled fits.
 models_level1_coefficients	family_id	Motif family.
 models_level1_coefficients	estimate	Change in binding, log2(IP / input), per unit of the motif term (binding_models.count_transform), with every other model family in the same fit.
 models_level1_coefficients	se	Standard error of the estimate (see se_type).
@@ -585,3 +585,85 @@ table02f_inverted_repeats_by_censat	p_vs_shuffled	Exact McNemar test, windows pa
 table02f_inverted_repeats_by_censat	q_vs_shuffled	BH over classes.
 table02f_inverted_repeats_by_censat	n_background	Genomic background windows in the class.
 table02f_inverted_repeats_by_censat	pct_background	% of them with >= 1 inverted repeat (NA with fewer than 20 windows).
+table02i_genome_sites_by_censat	_table_	Genome-wide motif sites of every family representative (FIMO over the whole genome at motifs.fimo_thresh), by CenSat class of the site midpoint, in and outside peaks (motifs.genome_sites; step 05).
+table02i_genome_sites_by_censat	label	CenSat class code, or outside_censat for sites outside every CenSat region.
+table02i_genome_sites_by_censat	class_bp	Genome bases in the class (outside_censat: genome minus all CenSat regions).
+table02j_genome_sites_by_chromosome	_table_	Genome-wide motif sites of every family representative by chromosome, in and outside peaks (motifs.genome_sites; step 05).
+table02j_genome_sites_by_chromosome	chrom_length	Chromosome length in bp (genome.sizes).
+table02i_genome_sites_by_censat	n_sites	Sites of the family whose midpoint lies in the class (a site on both strands at the same position counts once).
+table02j_genome_sites_by_chromosome	n_sites	Sites of the family on the chromosome (a site on both strands at the same position counts once).
+table02i_genome_sites_by_censat	n_sites_in_peaks	Of these, sites whose midpoint lies in a peak of any sample.
+table02j_genome_sites_by_chromosome	n_sites_in_peaks	Of these, sites whose midpoint lies in a peak of any sample.
+table02i_genome_sites_by_censat	n_sites_outside_peaks	n_sites minus n_sites_in_peaks.
+table02j_genome_sites_by_chromosome	n_sites_outside_peaks	n_sites minus n_sites_in_peaks.
+table02i_genome_sites_by_censat	total_sites	All genome-wide sites of the family (the same in every row of the family).
+table02j_genome_sites_by_chromosome	total_sites	All genome-wide sites of the family (the same in every row of the family).
+table02i_genome_sites_by_censat	pct_of_family_sites	Percentage of the family's genome-wide sites in the class.
+table02j_genome_sites_by_chromosome	pct_of_family_sites	Percentage of the family's genome-wide sites on the chromosome.
+table02i_genome_sites_by_censat	pct_in_peaks	Percentage of the class's sites that lie in peaks (NA without sites).
+table02j_genome_sites_by_chromosome	pct_in_peaks	Percentage of the chromosome's sites that lie in peaks (NA without sites).
+table02i_genome_sites_by_censat	sites_per_mb	Sites per megabase of the class.
+table02j_genome_sites_by_chromosome	sites_per_mb	Sites per megabase of the chromosome.
+table02i_genome_sites_by_censat	log2_density_ratio	log2(share of the family's sites in the class / share of the genome the class covers); 0 = as expected from its size; NA without sites.
+table02j_genome_sites_by_chromosome	log2_density_ratio	log2(share of the family's sites on the chromosome / share of the genome it covers); 0 = as expected from its length; NA without sites.
+table02g_dfam_module_terms	_table_	Dfam term enrichment per co-occupancy module (families without a module tested alone): does the module's motifs match a Dfam class/family or class more than other families' motifs do? Length-corrected FIMO scores; elim from class/family to class; BH within each level (motifs.dfam_terms).
+table02g_dfam_module_terms	module_id	Co-occupancy module (or the family's own id when it is in no module).
+table02g_dfam_module_terms	n_families	Families in the module.
+table02g_dfam_module_terms	families	The module's families.
+table02g_dfam_module_terms	level	class_family (Dfam class/family, e.g. LINE/L1) or class (Dfam class, e.g. LINE).
+table02g_dfam_module_terms	term	The Dfam class/family or class.
+table02g_dfam_module_terms	n_seqs_term	Consensus sequences of the library in the term.
+table02g_dfam_module_terms	n_seqs_tested	Sequences tested after elim (class rows: the module's significant class/families removed).
+table02g_dfam_module_terms	n_seqs_removed_elim	Sequences removed by elim.
+table02g_dfam_module_terms	n_seqs_matched_by_module	Tested sequences matched by FIMO by at least one family of the module.
+table02g_dfam_module_terms	pct_universal	Percentage of the tested sequences that are universal (table02h).
+table02g_dfam_module_terms	null	Null model: families (families permuted between modules) or sequences (random sequence sets on median-centred scores).
+table02g_dfam_module_terms	statistic	Mean over the module's families of (mean score on the term - mean score on all other sequences); score = -log10 of the length-corrected FIMO p, 0 without a match.
+table02g_dfam_module_terms	null_mean	Mean of the statistic under the null.
+table02g_dfam_module_terms	z	(statistic - null mean) / null SD (Figure 19 colour).
+table02g_dfam_module_terms	p	One-sided permutation p (enrichment).
+table02g_dfam_module_terms	min_possible_p	Smallest p the null can give (families: 1 / number of family sets of the module's size).
+table02g_dfam_module_terms	exact_p	TRUE when every family set was evaluated (exact p).
+table02g_dfam_module_terms	leading_sequences	Up to 5 tested sequences with the highest mean score over the module's families (score in brackets).
+table02g_dfam_module_terms	status	tested, implied by significant class/families (elim), or fewer than min_term_seqs sequences.
+table02g_dfam_module_terms	q	Benjamini-Hochberg q within the level.
+table02g_dfam_module_terms	significant	q < motifs.dfam_terms.fdr.
+table02g_dfam_module_terms	implied_by	Class rows: the module's significant class/families of this class (removed by elim).
+table02h_dfam_universal	_table_	Repeat consensus sequences matched by at least one family, with how many families match them; universal = matched by >= universal_frac of the families at length-corrected p <= universal_p.
+table02h_dfam_universal	dfam_sequence	Consensus sequence name as in repeat_consensus_fasta.
+table02h_dfam_universal	length	Consensus length (bp).
+table02h_dfam_universal	class	Dfam class.
+table02h_dfam_universal	class_family	Dfam class/family (NA for names without one).
+table02h_dfam_universal	n_families_matched	Families matching it at length-corrected p <= universal_p.
+table02h_dfam_universal	n_families	Families tested.
+table02h_dfam_universal	frac_families	n_families_matched / n_families.
+table02h_dfam_universal	universal	frac_families >= universal_frac.
+table02h_dfam_universal	families_matched	The matching families.
+table02d_family_modules	cooccupancy	Genome-wide site co-occupancy of the pair (method leiden): two-part rule of family_cooccupancy_overlap / _containment / _floor on the genome-wide sites.
+table02d_family_modules	cooccupancy_rule	mutual or containment: which part of the two-part rule set cooccupancy.
+table02d_family_modules	cooccupancy_in_peaks	The same rule on the sites in the peak windows (reported, not used).
+table02d_family_modules	offset	Fixed-offset evidence: share of nearest-site distances at the most common distance (+-1 bp) above its share for randomly moved sites, scaled to [0, 1]; NA with too few distances.
+table02d_family_modules	offset_mode_bp	The most common distance between the two families' nearest sites (0 = same position).
+table02d_family_modules	offset_pairs	Nearest-site distances within offset_window.
+table02d_family_modules	periodicity	Correlation (floored at 0) of the two families' wide-window spacing histograms; NA when either has fewer than min_spacings spacings.
+table02d_family_modules	motif	Tomtom similarity of the representatives: 1 - min(1, E / family_evalue); 0 without a Tomtom row.
+table02d_family_modules	tomtom_evalue	Smaller Tomtom E-value of the two directions.
+table02d_family_modules	n_evidence	Kinds of evidence available for the pair.
+table02d_family_modules	combined	Weighted mean of the available evidence (motifs.family_modules.weights); the edge weight of the module graph.
+table02d_family_modules	same_module	Both families are primary members of the same module.
+table02_repeat_likeness	secondary_modules	Modules the family also belongs to as a secondary member (motifs.family_modules.secondary_frac).
+table02_repeat_likeness	module_stability	Share of resamples in which the family stays with its module's other members (alone: share of resamples in which it stays alone).
+table02k_module_overlap	_table_	Module x module: mean combined similarity between their primary members (diagonal: within the module) and families shared through secondary membership (Figure 17b).
+table02k_module_overlap	module_a	Module.
+table02k_module_overlap	module_b	Module.
+table02k_module_overlap	mean_combined	Mean combined similarity between the two modules' primary members (diagonal: between members of the module).
+table02k_module_overlap	shared_families	Families that are a primary member of one module and a secondary member of the other (diagonal: module size).
+table02l_module_resolution_sweep	_table_	Leiden resolutions tried for the modules, with their stability over the genome-block resamples; chosen = the resolution used.
+table02l_module_resolution_sweep	resolution	Leiden (modularity) resolution.
+table02l_module_resolution_sweep	n_communities	Communities at this resolution (lone families included).
+table02l_module_resolution_sweep	n_modules	Communities with at least 2 families.
+table02l_module_resolution_sweep	n_families_in_modules	Families in those communities.
+table02l_module_resolution_sweep	mean_ari	Mean adjusted Rand index between the data partition and the resamples' partitions.
+table02l_module_resolution_sweep	sd_ari	SD of that index.
+table02l_module_resolution_sweep	valid	At least 2 communities, not every family alone, and at least one community of >= 2 families.
+table02l_module_resolution_sweep	chosen	The resolution used (most stable valid one, or motifs.family_modules.resolution).

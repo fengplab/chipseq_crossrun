@@ -362,6 +362,51 @@ def main():
     reg = cfg.get("regions", {}) or {}
     bns = cfg.get("bins", {}) or {}
     bmod = cfg.get("binding_models", {}) or {}
+    if not isinstance(mot.get("genome_sites", True), bool):
+        die("motifs.genome_sites must be true or false")
+    fmo = mot.get("family_modules") or {}
+    if not isinstance(fmo, dict):
+        die("motifs.family_modules must be a block of settings")
+    if fmo.get("method", "leiden") not in ("leiden", "linkage"):
+        die("motifs.family_modules.method must be leiden or linkage")
+    wts = fmo.get("weights") or {}
+    bad_w = [k for k in wts if k not in ("periodicity", "cooccupancy", "motif", "offset")]
+    if bad_w or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 for v in wts.values()):
+        die(f"motifs.family_modules.weights: keys periodicity, cooccupancy, motif, offset with numbers >= 0 (got {wts})")
+    for key, lo, hi, dflt in (("offset_window", 10, 100000, 300), ("offset_max_sites", 100, 10 ** 8, 20000),
+                              ("min_offset_pairs", 1, 10 ** 8, 30), ("min_spacings", 1, 10 ** 8, 30),
+                              ("resample_block", 10 ** 5, 10 ** 9, 10 ** 7), ("resamples", 10, 10 ** 5, 100),
+                              ("seed", 0, 2 ** 31 - 1, 7)):
+        v = fmo.get(key, dflt)
+        if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+            die(f"motifs.family_modules.{key} must be a whole number in [{lo}, {hi}] (got {v!r})")
+    for key, lo, hi, dflt in (("min_edge", 0, 1, 0.1), ("secondary_frac", 0, 1, 0.8)):
+        v = fmo.get(key, dflt)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            die(f"motifs.family_modules.{key} must be a number in [{lo}, {hi}] (got {v!r})")
+    rg = fmo.get("resolutions", [round(0.2 * i, 1) for i in range(1, 11)])
+    if not isinstance(rg, list) or not rg or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0 for v in rg):
+        die("motifs.family_modules.resolutions must be a list of numbers > 0")
+    if fmo.get("resolution") is not None and (isinstance(fmo["resolution"], bool) or not isinstance(fmo["resolution"], (int, float)) or fmo["resolution"] <= 0):
+        die("motifs.family_modules.resolution must be null (most stable) or a number > 0")
+    if mot.get("family_cooccupancy_mode", "modules") == "modules" and fmo.get("method", "leiden") == "leiden" and not mot.get("genome_sites", True):
+        warn("motifs.family_modules (leiden) scans the genome with every family (bin/genome_fimo.sh) even with motifs.genome_sites: false")
+    dtm = mot.get("dfam_terms") or {}
+    if not isinstance(dtm, dict):
+        die("motifs.dfam_terms must be a block of settings")
+    if dtm.get("null_model", "families") not in ("families", "sequences"):
+        die("motifs.dfam_terms.null_model must be families or sequences")
+    for key, lo, hi, dflt, integer in (("permutations", 99, 10 ** 7, 10000, True), ("exact_max", 0, 10 ** 7, 20000, True),
+                                       ("seed", 0, 2 ** 31 - 1, 7, True), ("min_term_seqs", 1, 10 ** 6, 3, True),
+                                       ("fdr", 1e-9, 1, 0.05, False), ("universal_p", 1e-300, 1, 0.01, False),
+                                       ("universal_frac", 1e-9, 1, 0.75, False)):
+        v = dtm.get(key, dflt)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or (integer and int(v) != v) or not lo <= v <= hi:
+            die(f"motifs.dfam_terms.{key} must be {'a whole number' if integer else 'a number'} in [{lo}, {hi}] (got {v!r})")
+    if dtm.get("enabled", True) and not cfg.get("repeat_consensus_fasta"):
+        warn("motifs.dfam_terms is on but repeat_consensus_fasta is not set: no Dfam term enrichment will be made")
+    if bmod.get("model_classes", "censat") not in ("censat", "censat_repeatmasker"):
+        die("binding_models.model_classes must be censat or censat_repeatmasker")
     dbs = cfg.get("known_motif_dbs") or []
     for d in dbs:
         if not os.path.exists(d):
@@ -472,6 +517,17 @@ def main():
         "SEA_CONTROL": mot.get("sea_control", "shuffled"),
         "SPACING_MAX": mot.get("spacing_max", 400),
         "SPACING_FLANK": "" if mot.get("spacing_flank") is None else mot.get("spacing_flank"),
+        "GENOME_SITES": "1" if mot.get("genome_sites", True) else "",
+        "FAMILY_MODULES_METHOD": (mot.get("family_modules") or {}).get("method", "leiden"),
+        "FM_WEIGHTS": ",".join(f"{k}={v}" for k, v in {**{"periodicity": 0.4, "cooccupancy": 0.2, "motif": 0.2, "offset": 0.2},
+                                                    **((mot.get("family_modules") or {}).get("weights") or {})}.items()),
+        "FM_OFFSET_WINDOW": (mot.get("family_modules") or {}).get("offset_window", 300),
+        "FM_OFFSET_MAX_SITES": (mot.get("family_modules") or {}).get("offset_max_sites", 20000),
+        "FM_MIN_OFFSET_PAIRS": (mot.get("family_modules") or {}).get("min_offset_pairs", 30),
+        "FM_MIN_SPACINGS": (mot.get("family_modules") or {}).get("min_spacings", 30),
+        "FM_BLOCK": (mot.get("family_modules") or {}).get("resample_block", 10000000),
+        "FM_RESAMPLES": (mot.get("family_modules") or {}).get("resamples", 100),
+        "FM_SEED": (mot.get("family_modules") or {}).get("seed", 7),
         "IR_ENABLED": "1" if (cfg.get("inverted_repeats") or {}).get("enabled", True) else "",
         "IR_COMMAND": (cfg.get("inverted_repeats") or {}).get("command", "einverted"),
         "IR_MATCH": (cfg.get("inverted_repeats") or {}).get("match", 3),

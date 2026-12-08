@@ -121,6 +121,10 @@ motifs:
                                  # (broadPeak files have no summit: summit mode then uses the midpoint, so use peak for broad peaks)
   summit_flank: 100
   fimo_thresh: 1.0e-4
+  genome_sites: true             # step 05: scan every family representative over the whole genome (FIMO at fimo_thresh)
+                                 # and count sites by CenSat class and chromosome, in and outside peaks (table02i/j).
+                                 # About 10-15 min per family per CPU on a ~3.1 Gb genome (scans run `threads` at a
+                                 # time); cached per motif in work/bins/fimo and shared with step 16.
   # Motif families (step 04, R/family_clustering.R): a family holds motifs that are the same motif up to a shift
   # (frame) or reverse complement. Choose these on a run that stopped after step 02:
   #   bash run_all.sh config.yaml 0 2 ; sbatch tune/tune_families.sh <config.yaml>   (see the README)
@@ -137,7 +141,7 @@ motifs:
   family_cooccupancy_mode: modules  # modules: families are never merged; step 05 groups them by site co-occupancy into
                                  # modules (tables/table02d_family_modules, module_id in table02_repeat_likeness, Figure 17).
                                  # merge: merge Tomtom families whose sites coincide (joins motifs that do not look alike)
-  family_cooccupancy_min: 0.7    # co-occupancy similarity for a module (mode modules) or a merge (mode merge);
+  family_cooccupancy_min: 0.7    # co-occupancy similarity for a merge (mode merge) or a module (mode modules, method linkage);
                                  # null = off. Groups use average linkage while the average pair similarity is >= this.
   # Palindromes (step 04): each family representative is aligned with its own reverse complement (offsets covering
   # >= 75% of the motif; columns weighted by information content, so gapped half-site palindromes count) and
@@ -151,6 +155,26 @@ motifs:
                                  # when containment >= this and mutual >= family_cooccupancy_floor; otherwise mutual
                                  # (= the smaller of the two shares). null = mutual only.
   family_cooccupancy_floor: 0.5
+  family_modules:                # how mode 'modules' groups families (step 05; table02d/k/l, Figure 17)
+    method: leiden               # leiden: combined evidence, Leiden at the most stable resolution | linkage: the earlier
+                                 #   rule (peak-window co-occupancy, average linkage cut at family_cooccupancy_min)
+    weights:                     # combined similarity = weighted mean of the evidence each pair has (missing kinds drop out)
+      periodicity: 0.4           # correlation of the wide-window spacing histograms (needs spacing_flank; else standard)
+      cooccupancy: 0.2           # genome-wide site co-occupancy (family_cooccupancy_overlap / _containment / _floor rule)
+      motif: 0.2                 # Tomtom: 1 - min(1, E / family_evalue) between the family representatives
+      offset: 0.2                # one fixed distance between the families' nearest sites (same repeat, another frame)
+    offset_window: 300           # nearest-site distances counted up to this many bp
+    offset_max_sites: 20000      # sites sampled (seeded) per pair for the offset
+    min_offset_pairs: 30         # fewer distances: no offset evidence for the pair
+    min_spacings: 30             # fewer spacings: no periodicity evidence for the family
+    resample_block: 10000000     # genome resampled in blocks of this many bp (co-occupancy and offset recomputed)
+    resamples: 100
+    resolutions: [0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0]   # Leiden (modularity) resolutions tried
+    resolution: null             # null = the most stable resolution (mean adjusted Rand index over the resamples); or fix one
+    min_edge: 0.1                # pairs below this combined similarity are not joined in the graph
+    secondary_frac: 0.8          # a module member also joins another module when its mean similarity to that module is
+                                 #   >= this x its mean similarity to its own module (and >= min_edge)
+    seed: 7
   known_evalue: 0.05             # Tomtom E-value for a known-motif match
   sea_qvalue: 0.05               # SEA q-value for "known motif enriched"
   sea_control: shuffled          # shuffled (XSTREME-like) | genomic (shuffled peak locations)
@@ -184,6 +208,20 @@ motifs:
                                  # (FIMO p) is at least this many orders of magnitude (log10) better than the best match
                                  # to any OTHER repeat (variants differing by one trailing lowercase letter, e.g.
                                  # ALR/ALRa/ALRb, count as one repeat). Otherwise identity = "ambiguous".
+  dfam_terms:                    # Dfam term enrichment per co-occupancy module (step 09: table02g/h, Figure 19; needs
+                                 # repeat_consensus_fasta). Terms: Dfam class/family, then class, with elim; BH per level.
+    enabled: true
+    null_model: families         # families = permute families between modules: p >= 1 / choose(families, module size)
+                                 #   (24 families: a 2-family module >= 1/276), exact when few enough sets |
+                                 # sequences = random sequence sets on median-centred scores: p down to 1/(permutations+1),
+                                 #   optimistic because related sequences of one term are not independent
+    permutations: 10000
+    exact_max: 20000             # null families: test every family set when there are at most this many (exact p)
+    seed: 7
+    fdr: 0.05
+    min_term_seqs: 3             # terms with fewer consensus sequences (after elim) are not tested
+    universal_p: 0.01            # a consensus is universal when at least universal_frac of the families match it at
+    universal_frac: 0.75         #   length-corrected p <= universal_p (listed in table02h; kept in the tests)
 
 # ---- Inverted repeats (step 05; report Q1, table02e/table02f, Figure 18) ---------------------------
 # EMBOSS einverted on every sample's peak windows, on a dinucleotide-preserving shuffle of each window (same
@@ -255,6 +293,9 @@ binding_models:
   families: detected             # detected (in >= 1 sample, table02) | all | a list of family ids
   max_families: 50               # cap for 'detected': most samples detected, then median % of peaks with a site
   count_transform: log2p1        # motif term per bin: log2p1 = log2(1 + sites) | raw = sites | presence = sites > 0
+  model_classes: censat          # repeat classes of the per-class fits and the class strata of pooled_adjusted:
+                                 #   censat = each CenSat class + outside_censat (all other bins; RepeatMasker unused) |
+                                 #   censat_repeatmasker = also RepeatMasker classes outside CenSat (by bin midpoint)
   gc_bins: 10                    # strata: GC quantile bins (over the bins of a fit) x mappability bins
   mappability_breaks: [0.25, 0.5, 0.9]
   min_bins_per_class: 1000       # repeat classes with fewer bins get no per-class fit (they stay in the pooled fits)

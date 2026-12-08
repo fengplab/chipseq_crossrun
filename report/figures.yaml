@@ -6,7 +6,7 @@ sections:
   - title: "Sample overview: peaks and read distribution"
     figures: [pk01, pk02, pk03, pk04, pk05]
   - title: "Motif content (Q1)"
-    figures: [fig01, fig02, fig03, fig17, fig18]
+    figures: [fig01, fig02, fig03, fig17, fig18, fig19]
   - title: "Repeats, centromeres and satellites (Q2)"
     figures: [fig04, fig05, fig06, fig07]
   - title: "Similarity to known DNA-binding-protein motifs (Q3)"
@@ -143,16 +143,19 @@ figures:
       TF: "transcription factor"
 
   fig17:
-    title: "Motif families grouped by where their sites fall"
+    title: "Modules of motif families"
     meaning: >
-      Each motif family holds only motifs that are the same motif up to a shift or reverse complement, so pieces of
-      one repeat that look nothing alike stay in separate families. This figure shows which families nevertheless
-      occur at the same places: two families whose sites overlap in most peaks form a module. A module is an
-      observation about co-occurrence (for example neighbouring pieces of one satellite monomer, or two motifs of
-      one regulatory element), not evidence that the motifs are the same; the families are analysed separately.
+      Families are never merged; modules group families that look like parts of one sequence. Each pair of families
+      gets a combined similarity, a weighted mean of up to four kinds of evidence (motifs.family_modules.weights):
+      the same spacing period in the wide windows around peaks, sites at the same genomic positions, sites at one
+      fixed distance from each other (the same repeat read in another frame), and similar motifs (Tomtom). Modules
+      are Leiden communities of the families at the resolution whose partition changes least when the genome is
+      resampled in blocks. A family can also be a secondary member of a second module when it is nearly as similar
+      to it. A module describes co-occurrence and shared sequence, not identical motifs; the families are analysed
+      separately. With method linkage the figure is the earlier co-occupancy heatmap.
     axes:
-      - "Rows and columns: motif families (ID and [module]), ordered by module."
-      - "Colour: site co-occupancy of the two families (share of sites overlapping a site of the other by at least motifs.family_cooccupancy_overlap of the shorter motif; the containment rule of motifs.family_cooccupancy_containment applies). Grey: the family itself."
+      - "a: families as points, coloured by module (grey: in no module); lines join pairs with combined similarity >= min_edge, thicker = more similar; a black ring marks a family that is also a secondary member of another module."
+      - "b: modules x modules: mean combined similarity between their members (diagonal: within the module, n = members); 'shared' = families belonging to both (secondary membership)."
     abbreviations: {}
 
   fig18:
@@ -171,6 +174,23 @@ figures:
       - "Y: % of windows with at least one inverted repeat (stems made of simple repeats such as (AT)n excluded; they are counted separately in table02e)."
       - "Colours: the peak windows, their dinucleotide shuffles and the genomic background windows (background shown per class only where it has >= 20 windows)."
       - "* : q < 0.05 for peaks vs their shuffles (exact McNemar test on the paired windows, BH across samples or classes)."
+    abbreviations: {}
+
+  fig19:
+    title: "Dfam repeat groups matched by each module's motifs"
+    meaning: >
+      Many motif families match hundreds of Dfam repeat consensus sequences at similar p-values, and long or
+      low-complexity consensus sequences are matched by almost every motif. This asks, for each co-occupancy module,
+      which Dfam repeat groups its motifs match more than the other families' motifs do. Scores are FIMO p-values
+      corrected for the consensus length; the null either permutes families between modules or draws random
+      sequence sets (motifs.dfam_terms.null_model), so sequences that every motif matches do not make a group
+      enriched. Classes are tested after removing the module's significant class/families (elim), so a class is
+      reported only when other members of it contribute.
+    axes:
+      - "Columns: modules (families in brackets); families without a module stand alone."
+      - "Rows: Dfam class/family (upper panel) and Dfam class (lower panel), shown when significant in at least one module."
+      - "Colour: enrichment as z against the null; grey: not tested."
+      - "* : q < motifs.dfam_terms.fdr (BH within the level); i : class implied by a significant class/family (elim)."
     abbreviations: {}
 
   fig03:

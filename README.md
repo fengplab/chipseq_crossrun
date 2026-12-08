@@ -80,7 +80,7 @@ Steps are resumable. Finished per-sample outputs are reused; delete them from `<
 | 2 | `steps/02_motif_discovery.sh` | Motif discovery: rerun XSTREME per sample with control sequences from its control alignment (default), or reuse the pipeline's XSTREME; then parse `xstreme.tsv`, `sea_out/sea.tsv`, `combined.meme` and pool all de novo motifs |
 | 3 | `steps/03_sequences.sh` | Peak sequences (whole peak or summit ± flank), plus one genomic-background relocation per sample |
 | 4 | `steps/04_motif_families.sh` | Tomtom all-vs-all, then clustering into cross-run motif families with one representative PWM each |
-| 5 | `steps/05_motif_scan.sh` | FIMO scan of every sample (and its background) with every family; SEA of known motifs per sample; Tomtom vs known |
+| 5 | `steps/05_motif_scan.sh` | FIMO scan of every sample (and its background) with every family; SEA of known motifs per sample; Tomtom vs known; genome-wide FIMO of every family and sites by CenSat class and chromosome (`motifs.genome_sites`) |
 | 6 | `steps/06_repeat_enrichment.sh` | Observed vs shuffled peak counts per repeat/CenSat label |
 | 7 | `steps/07_reads_in_repeats.sh` | Optional: IP vs control read fractions per label (featureCounts) |
 | 8 | `steps/08_regions.sh` | Merged cross-sample regions, labels, nearest gene, input overlap, pairwise Jaccard, genome bins |
@@ -124,7 +124,7 @@ All outputs go to `<outdir>/tables` and `<outdir>/figures`.
 - `table01_master_motifs`: every de novo motif that entered a family, with its family, best known match, and sample metadata.
 - `table01c_dropped_motifs`: de novo motifs dropped before clustering by `motifs.family_min_informative_cols` (written only when any were dropped).
 - `table02e_inverted_repeats`, `table02f_inverted_repeats_by_censat`: inverted repeats (possible hairpins) in the peak windows vs their dinucleotide shuffles and the genomic background, per sample and per CenSat class (Figure 18; see "Palindromes and inverted repeats" below).
-- `table02d_family_modules`: site co-occupancy between every pair of compared families, the basis of the modules (`module_id` in `table02_repeat_likeness`, Figure 17; `family_cooccupancy_mode: modules`).
+- `table02d_family_modules`: the evidence between every pair of families that builds the modules (`module_id`, `secondary_modules` and `module_stability` in `table02_repeat_likeness`, Figure 17; `family_cooccupancy_mode: modules`); `table02k_module_overlap` (module x module similarity and shared families) and `table02l_module_resolution_sweep` (the Leiden resolutions tried and their stability).
 - `table02_motif_prevalence`: family × sample. Contains % of peaks with ≥ 1 site, genomic-background %, fold enrichment, Fisher q, `detected`, sites per occupied peak, and whether XSTREME found it de novo in that sample. The `_matrix` version is wide.
 - `table02_repeat_likeness`: one row per family. Contains:
   - mean and max sites per occupied peak
@@ -144,6 +144,40 @@ All outputs go to `<outdir>/tables` and `<outdir>/figures`.
     repeat. This replaces `repeat_consensus_q`: the BH values in `table02c_dfam_matches` pass almost every
     reported match and do not separate a family's real source from chance matches to long consensus sequences.
   - a flag: `repeat (tandem)`, `repeat-embedded`, `low-complexity / periodic`, or `TF-like`
+- `table02g_dfam_module_terms`, `table02h_dfam_universal` and Figure 19 (`motifs.dfam_terms`, needs
+  `repeat_consensus_fasta`): which Dfam repeat groups each co-occupancy module's motifs match more than other
+  families' motifs do (families without a module are tested alone).
+  - Terms: level `class_family` (Dfam class/family, the part after `#` in a Dfam name, e.g. `LINE/L1`) and level
+    `class` (before the `/`, e.g. `LINE`).
+  - Score per family and consensus: −log10 of the FIMO best p corrected for the consensus length,
+    1 − (1 − p)^(2(L − w + 1)); 0 without a match.
+  - Statistic: the module's mean score on the term minus on all other sequences, averaged over its families.
+  - elim: class/families are tested first; a module's significant class/families are removed before it is tested
+    on their class, so a class is reported only when other members carry it (else `implied by`).
+  - BH within each level; one-sided permutation p. `null_model`:
+    - `families` (default): families permuted between modules. Each consensus keeps its tendency to be matched by
+      every motif, but p cannot go below 1 / (number of family sets of the module's size): with 24 families a
+      2-family module cannot get below 1/276 and a 1-family module below 1/24, so after BH small modules may never
+      reach q < `fdr`. Every set is evaluated (exact p) when there are at most `exact_max`; `min_possible_p` is
+      reported and the log warns when no test can pass.
+    - `sequences`: scores centred per consensus on their median over families (a sequence most motifs match adds
+      about 0), then random sets of as many sequences. p goes down to 1/(`permutations` + 1), but subfamilies of one
+      term resemble each other, so p is optimistic: use it to rank, and confirm with `families` where modules are
+      large enough.
+  - Universal consensus sequences (matched by ≥ `universal_frac` of the families at length-corrected p ≤
+    `universal_p`) are listed in `table02h`; each term reports its share of them (`pct_universal`).
+- `table02i_genome_sites_by_censat` and `table02j_genome_sites_by_chromosome` (`motifs.genome_sites`, default on):
+  every family representative scanned over the whole genome (FIMO at `motifs.fimo_thresh`), by the CenSat class of
+  the site midpoint (`outside_censat` for the rest) and by chromosome.
+  - Each row: sites, sites in peaks (midpoint in a peak of any sample) and outside peaks, percentage of the
+    family's sites, sites per Mb, and log2 density ratio (share of the family's sites / share of the genome).
+  - The scans run in step 05 through `bin/genome_fimo.sh`, cached per motif, genome and threshold in
+    `work/bins/fimo/` and shared with step 16, so the genome is scanned once per family. Each scan's time is in
+    `work/bins/fimo/timings.tsv`.
+  - Time: about 10-15 min per family per CPU on a ~3.1 Gb genome, `threads` scans at a time; counting afterwards
+    takes a few minutes. A changed motif, genome or `fimo_thresh` is rescanned; unchanged families are reused.
+  - `Rscript extra/plot_censat_heatmap.R tables/table02i_genome_sites_by_censat.tsv out.png` draws the class
+    breakdown as a heatmap (families by number).
 - `table02c_dfam_matches`: one row per family x repeat-consensus sequence, written only when
   `repeat_consensus_fasta` is set. The best match for each pair, with `best_p` and two
   Benjamini-Hochberg corrections: `q_bh_pair` (over the family x sequence pairs; this is what
@@ -249,6 +283,7 @@ Step numbers changed when the models were added: the report is now step 21 (was 
 - `terms`: `auto` (every level step 17 marks estimable) or a list of covariates, e.g. `[virus, cgas_construct]`, which uses their estimable levels. A covariate with no estimable level (aliased, or one level only) stops steps 19–20 with step 17's reason.
 - `families`: `detected` (detected in at least one sample in table02, at most `max_families`, ordered by samples detected then median % of peaks), `all`, or a list of family ids.
 - `count_transform`: motif term per bin, `log2p1` = log2(1 + sites) (default), `raw`, `presence`.
+- `model_classes`: the repeat classes of the per-class fits and of the class strata in `pooled_adjusted`, by bin midpoint. `censat` (default): each CenSat class, plus `outside_censat` for every other bin; RepeatMasker is not used. `censat_repeatmasker`: bins outside CenSat take their RepeatMasker class (e.g. LINE, SINE), and bins in neither are `none`.
 - Bin filter: N fraction ≤ `max_n_frac`, finite GC and mappability, not in `work/annot/exclude.bed` (blacklist), inside `include.bed` if given (bin midpoint), and input per million fragments ≥ the `input_min_quantile` quantile of non-zero input. Counts at every filter are in `models_level1_info`.
 - Strata: GC in `gc_bins` quantile bins × mappability cut at `mappability_breaks`. Clusters for standard errors: satellite arrays, and `nonarray_block` bp blocks elsewhere; a fit with fewer than `min_clusters` clusters gets heteroskedasticity-robust standard errors instead.
 - `seed` (default 7) fixes the validation folds and the similarity subsample and permutations.
@@ -436,6 +471,28 @@ log says so and the least-bad one is recommended.
 
   A module records that families occur at the same places (for example neighbouring pieces of one satellite
   monomer); the families are still analysed separately.
+
+  `motifs.family_modules.method: leiden` (default) builds the modules from combined evidence:
+  - per pair (`bin/module_evidence.py`, `table02d`), each on [0, 1]:
+    - `periodicity`: correlation of the two families' spacing histograms from the wide-window scan
+      (`spacing_flank`): families from the same tandem repeat share its period;
+    - `cooccupancy`: the co-occupancy rule below, on the genome-wide sites (the in-peak value is reported too);
+    - `offset`: one fixed distance between the families' nearest sites (within `offset_window`, 300 bp), above
+      what the same sites moved at random give: the same repeat read in another frame;
+    - `motif`: Tomtom similarity of the representatives, 1 − min(1, E / `family_evalue`);
+  - `combined` = weighted mean of the kinds a pair has (`weights`; default periodicity 0.4, the others 0.2);
+  - Leiden communities (modularity) of the graph of pairs with `combined` ≥ `min_edge`, at the resolution in
+    `resolutions` whose partition changes least (mean adjusted Rand index) when the genome is resampled in
+    `resample_block` blocks (`resamples` times; co-occupancy and offset recomputed). Partitions with one community or
+    every family alone do not count. `resolution` fixes it instead;
+  - a family is also a secondary member of another module when its mean similarity to that module is ≥
+    `secondary_frac` (0.8) × its mean similarity to its own module; secondary memberships also enter the Dfam
+    module test;
+  - it needs the genome-wide FIMO scans (shared with the genome-site tables and step 16) and R igraph.
+    Expect a few minutes for about 50 families once the scans exist.
+
+  `method: linkage` keeps the earlier rule: peak-window co-occupancy, average linkage cut at
+  `family_cooccupancy_min` (null = no modules).
 - **Merge** (`family_cooccupancy_mode: merge`, the earlier behaviour): step 04 merges Tomtom families whose sites
   coincide. Setup warns that this joins motifs that do not look alike.
 
@@ -610,7 +667,7 @@ Outputs go to `<outdir>/extra/oligo_activation/` (or `--out`):
 bash tests/run_test.sh /tmp/crossrun_test
 ```
 
-This builds a synthetic genome with planted satellites, a CENP-B-box array, and ETS sites, plus 10 fake pipeline runs. Satellite enrichment rises with time in the WT-construct series only. The whole bundle then runs on it, with stub `fimo`/`tomtom`/`sea` that do exact consensus matching. The stubs exercise the plumbing only; they are not substitutes for MEME Suite. Before the main run it runs the bin-size tuning at test scale (chromosomes chr1–chr2, sizes 50–1000 bp) and then checks the bin table (coverage halves add up, unique ≤ all, GC in 0–1, CenSat bins classed), the tuning record, the drift check and the Stage 0 design tables. `tests/test_retention.R` checks the tuning measure on a planted 400 bp signal. `tests/test_palindrome.py` checks the palindrome score and its shuffle test. `tests/test_inverted_repeats.py` runs the real `einverted` on a planted stem-loop and an (AT)n stretch. Both run inside `tests/run_test.sh`, which therefore needs EMBOSS. `tests/test_family_clustering.R` checks the family rules (complete linkage, overlap and information gates).
+This builds a synthetic genome with planted satellites, a CENP-B-box array, and ETS sites, plus 10 fake pipeline runs. Satellite enrichment rises with time in the WT-construct series only. The whole bundle then runs on it, with stub `fimo`/`tomtom`/`sea` that do exact consensus matching. The stubs exercise the plumbing only; they are not substitutes for MEME Suite. Before the main run it runs the bin-size tuning at test scale (chromosomes chr1–chr2, sizes 50–1000 bp) and then checks the bin table (coverage halves add up, unique ≤ all, GC in 0–1, CenSat bins classed), the tuning record, the drift check and the Stage 0 design tables. `tests/test_retention.R` checks the tuning measure on a planted 400 bp signal. `tests/test_palindrome.py` checks the palindrome score and its shuffle test. `tests/test_genome_sites.py` checks the genome-wide site counts (class boundaries, merged peaks, palindromes, excluded contigs, totals equal to the bin table). `tests/test_inverted_repeats.py` runs the real `einverted` on a planted stem-loop and an (AT)n stretch. Both run inside `tests/run_test.sh`, which therefore needs EMBOSS. `tests/test_family_clustering.R` checks the family rules (complete linkage, overlap and information gates).
 `bash tests/test_family_tuning.sh [dir]` runs the family tuning on a synthetic run with a known answer:
 frame-shifted copies of one motif, two neighbouring pieces of a tandem repeat, and a degenerate motif. It needs the
 real MEME Suite `tomtom`/`fimo`. `bash tests/test_oligo_activation.sh [dir]` tests `extra/oligo_activation/` on synthetic plates and oligos
