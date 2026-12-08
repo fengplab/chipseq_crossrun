@@ -128,7 +128,7 @@ if (nrow(pc)) {
            title = sprintf("Motif effects within repeat classes (%s reads)", A1)) + theme_x(9)
     w1 <- max(7, 2.5 + 1.8 * ncl); h1 <- max(4, 1.2 + 0.18 * length(topf))
   } else {
-    ## many classes (CenSat + RepeatMasker): one row per family, one column per class; colour = shrunk effect,
+    ## many classes (CenSat, and RepeatMasker with model_classes censat_repeatmasker): one row per family, one column per class; colour = shrunk effect,
     ## dot = lfsr < 0.05 (sign of the effect reliable). One panel per class would exceed ggsave's 50-inch limit.
     lim <- max(abs(pd$shrunk), 1e-6)
     p1 <- ggplot(pd, aes(class, family_id, fill = shrunk)) + geom_tile(colour = "white") +
