@@ -30,7 +30,7 @@ res_fix <- fm[["resolution"]]
 seed <- as.integer(fm[["seed"]] %||% 7)
 
 P <- fread(paste0(pre, ".pairs.tsv"), na.strings = "NA")
-RS <- fread(paste0(pre, ".resamples.tsv.gz"), na.strings = "NA")
+RS <- fread(cmd = sprintf("gzip -dc '%s'", paste0(pre, ".resamples.tsv.gz")), na.strings = "NA")   # gzip -dc: fread needs R.utils to read .gz directly
 FA <- fread(paste0(pre, ".families.tsv"))
 fams <- sort(FA$family_id)
 if (length(fams) < 2) stop("fewer than 2 families")
