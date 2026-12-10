@@ -320,14 +320,14 @@ if (!isFALSE(dt_cfg$enabled) && exists("dfam") && nrow(dfam) && !is.null(cfg$rep
                        levels = c("Dfam class/family", "Dfam class"))]
     pd[, cls := sub("/.*$", "", term)]
     pd[, term_f := factor(term, levels = rev(unique(pd[order(cls, term), term])))]
-    pd[, mod_lab := fifelse(n_families > 1, sprintf("%s\n(%s)", module_id, gsub("\\+", " ", families)), module_id)]
+    pd[, mod_lab := factor(module_id, levels = sort(unique(module_id)))]   # module ids only; members are in table02g (families)
     pd[, mark := fifelse(significant, "*", fifelse(grepl("implied", status), "i", ""))]
     lim19 <- max(2, quantile(abs(pd$z), 0.98, na.rm = TRUE))
     p19 <- ggplot(pd, aes(mod_lab, term_f, fill = pmax(-lim19, pmin(lim19, z)))) + geom_tile(colour = "white") +
       geom_text(aes(label = mark), size = 3) + facet_grid(lev ~ ., scales = "free_y", space = "free_y") +
       scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0, na.value = "grey90",
                            limits = c(-lim19, lim19), name = "Enrichment\n(z vs null)") +
-      labs(x = "Module (families)", y = NULL,
+      labs(x = "Module (members: table02g_dfam_module_terms, column families)", y = NULL,
            title = "Dfam repeat groups matched by each module's motifs",
            subtitle = sprintf("Length-corrected FIMO scores; null: %s; * q < %g (BH per level)\ni = class implied by a significant class/family (elim); grey = not tested",
                               dt_null, fdr19)) +
