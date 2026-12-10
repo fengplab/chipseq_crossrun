@@ -5,7 +5,7 @@
 ##   (2) SEA enrichment of every known motif in every sample's peaks
 ## Tables:  table04_known_motif_ranking, table04b_known_by_tf_class, table04c_family_known_matches,
 ##          table04d_sea_known_long
-## Figures: fig08_known_motif_dotplot, fig09_tf_class_bar
+## Figures: fig04a_known_motif_dotplot, fig04b_tf_class_bar
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
 cfg <- args_config()
 mc <- cfg$motifs
@@ -39,7 +39,7 @@ if (!is.null(fm) && nrow(fm)) {
 ## (2) SEA
 sea_files <- list.files(file.path(cfg$work, "known", "sea"), "\\.sea\\.tsv$", full.names = TRUE)
 if (!length(sea_files))
-  msg("WARNING: no SEA results in work/known/sea; table04b, table04d and figures 8-9 cannot be made, ",
+  msg("WARNING: no SEA results in work/known/sea; table04b, table04d and Figures 4a-4b cannot be made, ",
       "and table04 will only contain Tomtom evidence. Rerun step 5.")
 sea <- rbindlist(lapply(sea_files, function(f) {
   l <- readLines(f); l <- l[!grepl("^#", l) & nzchar(l)]
@@ -94,8 +94,8 @@ if (nrow(sea)) {
     geom_col(position = position_dodge(width = 0.8), width = 0.75) + coord_flip() +
     scale_fill_manual(values = c("#2a78d6", "#eb6834"), name = NULL) +
     labs(x = NULL, y = "Number of samples", title = "Known-motif evidence by TF class (top 20)") + theme_x()
-  save_plot(pb, cfg, "fig09_tf_class_bar", 9, 2 + 0.35 * nrow(top_c))
-  fig_note(cfg, "fig09_tf_class_bar", sprintf("Top %d of %d TF classes/names, ranked by samples with SEA enrichment, then Tomtom matches. %s",
+  save_plot(pb, cfg, "fig04b_tf_class_bar", 9, 2 + 0.35 * nrow(top_c))
+  fig_note(cfg, "fig04b_tf_class_bar", sprintf("Top %d of %d TF classes/names, ranked by samples with SEA enrichment, then Tomtom matches. %s",
            nrow(top_c), nrow(bycls), if (all(bycls$grouping != "TF class")) "No tf_class_table was supplied, so motifs are grouped by TF name." else ""))
 
   ## dot plot: top TFs x samples
@@ -115,6 +115,6 @@ if (nrow(sea)) {
     scale_size_continuous(name = "-log10 SEA q", range = c(1, 7)) +
     labs(x = NULL, y = NULL, title = "Known motifs enriched in peaks", subtitle = "black ring = a de novo motif in that sample matches (Tomtom)") +
     theme_x(9) + theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "right")
-  save_plot(pd, cfg, "fig08_known_motif_dotplot", max(9, 4 + 0.35 * nlevels(dd$sample)), max(5, 2.5 + 0.3 * length(top)))
-  fig_note(cfg, "fig08_known_motif_dotplot", sprintf("Top %d of %d known motifs, ranked by the number of samples with SEA enrichment.", length(top), nrow(t4)))
+  save_plot(pd, cfg, "fig04a_known_motif_dotplot", max(9, 4 + 0.35 * nlevels(dd$sample)), max(5, 2.5 + 0.3 * length(top)))
+  fig_note(cfg, "fig04a_known_motif_dotplot", sprintf("Top %d of %d known motifs, ranked by the number of samples with SEA enrichment.", length(top), nrow(t4)))
 }

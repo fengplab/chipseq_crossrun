@@ -1,8 +1,8 @@
 #!/usr/bin/env Rscript
 ## Q1: How often does each motif occur per sample, and does it look like a repeat?
-## Tables:  table01_master_motifs, table01b_motif_family_members, table02_motif_prevalence (long),
-##          table02_motif_prevalence_matrix, table02_repeat_likeness, table02c_dfam_matches
-## Figures: fig01_motif_prevalence_heatmap, fig02_repeat_likeness_scatter, fig03_motif_spacing, fig17_family_modules
+## Tables:  table02a_master_motifs, table02c_motif_prevalence (long),
+##          table02d_motif_prevalence_matrix, table02e_repeat_likeness, table02m_dfam_matches
+## Figures: fig02a_motif_prevalence_heatmap, fig02b_repeat_likeness_scatter, fig02c_motif_spacing, fig02d_family_modules
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
 suppressPackageStartupMessages(library(pheatmap))
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "motif_stats.R"))
@@ -36,15 +36,15 @@ master <- merge(master, S[, .SD, .SDcols = intersect(names(S), c("sample_id", cf
                 by = "sample_id", all.x = TRUE)
 setcolorder(master, c("family_id", "sample_id", "motif_uid"))
 setorder(master, family_id, sample_id)
-wt(master, cfg, "table01_master_motifs")
+wt(master, cfg, "table02a_master_motifs")
 ## motifs dropped before clustering by motifs.family_min_informative_cols (step 04)
 dropped_f <- file.path(cfg$work, "motifs", "dropped_low_information.tsv")
 dropped <- if (file.exists(dropped_f)) fread(dropped_f) else data.table()
 if (nrow(dropped)) {
-  wt(dropped, cfg, "table01c_dropped_motifs")
+  wt(dropped, cfg, "table02b_dropped_motifs")
   msg(nrow(dropped), " de novo motif(s) dropped before family clustering (fewer than ",
-      mc$family_min_informative_cols %||% 8, " informative columns): tables/table01c_dropped_motifs.tsv")
-} else unlink(file.path(cfg$tables, "table01c_dropped_motifs.tsv"))
+      mc$family_min_informative_cols %||% 8, " informative columns): tables/table02b_dropped_motifs.tsv")
+} else unlink(file.path(cfg$tables, "table02b_dropped_motifs.tsv"))
 if (!is.null(info) && any(info$known_db_used == FALSE & info$status == "ok"))
   msg("NOTE: ", sum(info$known_db_used == FALSE & info$status == "ok"),
       " XSTREME runs had no known-motif DB; their sim_motif columns are empty (Tomtom here fills the gap)")
@@ -100,8 +100,8 @@ prev <- merge(prev, denovo, by = c("sample_id", "family_id"), all.x = TRUE)
 prev[is.na(discovered_denovo), discovered_denovo := FALSE]
 prev <- merge(prev, feat[, .(family_id, pwm_consensus)], by = "family_id", all.x = TRUE)
 setcolorder(prev, c("family_id", "pwm_consensus", "sample_id"))
-wt(prev, cfg, "table02_motif_prevalence")
-wt(dcast(prev, family_id + pwm_consensus ~ sample_id, value.var = "pct_peaks"), cfg, "table02_motif_prevalence_matrix")
+wt(prev, cfg, "table02c_motif_prevalence")
+wt(dcast(prev, family_id + pwm_consensus ~ sample_id, value.var = "pct_peaks"), cfg, "table02d_motif_prevalence_matrix")
 
 ## ---------------- repeat-likeness (Table 2) ----------------------------------------------------------
 ## Site spacing: distance between adjacent same-strand sites of one family inside one scanned window; summarised by
@@ -115,7 +115,7 @@ per <- read_spacing("\\.peaks\\.spacing\\.tsv$")
 spacing_stats <- spacing_summary(per)
 
 ## Wider windows (motifs.spacing_flank): step 05 scans them separately, for spacing only. Their statistics go in
-## *_wide columns and drive Figure 3; the repeat-likeness classification below keeps the standard windows, whose
+## *_wide columns and drive Figure 2c; the repeat-likeness classification below keeps the standard windows, whose
 ## thresholds it was set on.
 spacing_flank <- mc$spacing_flank
 per_wide <- NULL
@@ -129,7 +129,7 @@ if (!is.null(spacing_flank)) {
   sw <- spacing_summary(per_wide)
   setnames(sw, setdiff(names(sw), "family_id"), paste0(setdiff(names(sw), "family_id"), "_wide"))
   spacing_stats <- merge(spacing_stats, sw, by = "family_id", all = TRUE)
-  msg("site spacing: wide windows (summit +/- ", spacing_flank, " bp) for Figure 3 and the *_wide columns; ",
+  msg("site spacing: wide windows (summit +/- ", spacing_flank, " bp) for Figure 2c and the *_wide columns; ",
       sum(per_wide$n), " site pairs vs ", sum(per$n), " in the standard windows")
 }
 
@@ -156,7 +156,7 @@ if (file.exists(rcf) && file.info(rcf)$size > 0) {
   rcraw <- fread(rcf)
   setnames(rcraw, tolower(gsub("[^A-Za-z0-9]+", "_", names(rcraw))))
 
-  ## ---- table02c: every Dfam consensus match, with a Benjamini-Hochberg correction ----------------
+  ## ---- table02m: every Dfam consensus match, with a Benjamini-Hochberg correction ----------------
   ## step 05 runs `fimo --text`, and MEME's documentation states that text mode "will also disable the
   ## calculation and printing of q-values", so FIMO gives no q-value here. The correction below is
   ## applied afterwards, to the matches FIMO actually reported.
@@ -204,12 +204,12 @@ if (file.exists(rcf) && file.info(rcf)$size > 0) {
   min_gap <- mc$repeat_consensus_min_gap %||% 2
   dfam[, repeat_type := repeat_type(dfam_sequence)]
   rc <- repeat_consensus_identity(dfam, min_gap)
-  wt(dfam, cfg, "table02c_dfam_matches")
+  wt(dfam, cfg, "table02m_dfam_matches")
   msg("Dfam identity (best match >= ", min_gap, " log10 units better than any other repeat): ",
       sum(rc$repeat_consensus_identity != "ambiguous"), " of ", nrow(rc), " families named")
 }
 
-## ---- table02i / table02j: genome-wide motif sites by CenSat class and by chromosome ------------------------------
+## ---- table02f / table02g: genome-wide motif sites by CenSat class and by chromosome ------------------------------
 ## (step 05, motifs.genome_sites: every family representative scanned over the whole genome; site midpoints; in peaks =
 ## midpoint in any sample's peak). Classes and chromosomes of a family must add up to the same total.
 gsf <- file.path(cfg$work, "scan", c("genome_sites.by_censat.tsv", "genome_sites.by_chrom.tsv"))
@@ -220,12 +220,12 @@ if (all(file.exists(gsf))) {
   bad <- chk[is.na(by_class) | is.na(by_chrom) | by_class != by_chrom | by_class != total]
   if (nrow(bad)) stop("genome-wide site tables disagree for ", paste(bad$family_id, collapse = ", "),
                       ": sites by CenSat class, by chromosome and the family total differ (rerun step 05)")
-  wt(gs_cen, cfg, "table02i_genome_sites_by_censat")
-  wt(gs_chr, cfg, "table02j_genome_sites_by_chromosome")
+  wt(gs_cen, cfg, "table02f_genome_sites_by_censat")
+  wt(gs_chr, cfg, "table02g_genome_sites_by_chromosome")
   msg("genome-wide sites: ", format(sum(chk$total), big.mark = ","), " over ", nrow(chk), " families; ",
       sprintf("%.1f%%", 100 * sum(gs_cen$n_sites_in_peaks) / max(1, sum(gs_cen$n_sites))), " in peaks")
 } else {
-  for (t in c("table02i_genome_sites_by_censat", "table02j_genome_sites_by_chromosome"))
+  for (t in c("table02f_genome_sites_by_censat", "table02g_genome_sites_by_chromosome"))
     unlink(file.path(cfg$tables, paste0(t, ".tsv")))
   msg("NOTE: no genome-wide site tables (motifs.genome_sites is false, or step 05 has not run since it was turned on)")
 }
@@ -260,10 +260,10 @@ setorder(t2, -samples_detected, -samples_discovered_denovo, -median_pct_peaks)
 ## co-occupancy modules (step 05, motifs.family_cooccupancy_mode: modules): families grouped, not merged
 mods_f <- file.path(cfg$work, "motifs", "family_modules.tsv")
 mods <- if (file.exists(mods_f)) fread(mods_f, na.strings = "NA") else NULL
-mod_extra <- c("table02k_module_overlap", "table02l_module_resolution_sweep")
+mod_extra <- c("table02i_module_overlap", "table02j_module_resolution_sweep")
 if (!is.null(mods)) {
   ## one row per membership (motifs.family_modules method leiden: a family can also be a secondary member of other
-  ## modules); table02 carries the primary module and lists the secondary ones
+  ## modules); table02e carries the primary module and lists the secondary ones
   if (!"membership" %in% names(mods)) mods[, membership := fifelse(is.na(module_id), "none", "primary")]
   sec <- mods[membership == "secondary", .(secondary_modules = paste(sort(module_id), collapse = ",")), by = family_id]
   t2 <- merge(t2, mods[membership != "secondary", .(family_id, module_id, module_size, module_families)], by = "family_id", all.x = TRUE)
@@ -271,17 +271,17 @@ if (!is.null(mods)) {
   if ("stability" %in% names(mods)) t2 <- merge(t2, mods[membership != "secondary", .(family_id, module_stability = stability)],
                                                 by = "family_id", all.x = TRUE)
   mp <- fread(file.path(cfg$work, "motifs", "family_module_pairs.tsv"), na.strings = "NA")
-  wt(mp, cfg, "table02d_family_modules")
+  wt(mp, cfg, "table02h_family_modules")
   for (x in list(c("family_module_overlap.tsv", mod_extra[1]), c("family_module_sweep.tsv", mod_extra[2]))) {
     f <- file.path(cfg$work, "motifs", x[1])
     if (file.exists(f)) wt(fread(f, na.strings = "NA"), cfg, x[2]) else unlink(file.path(cfg$tables, paste0(x[2], ".tsv")))
   }
-} else unlink(file.path(cfg$tables, paste0(c("table02d_family_modules", mod_extra), ".tsv")))
-wt(t2, cfg, "table02_repeat_likeness")
+} else unlink(file.path(cfg$tables, paste0(c("table02h_family_modules", mod_extra), ".tsv")))
+wt(t2, cfg, "table02e_repeat_likeness")
 
-## ---- table02g / table02h, Figure 19: Dfam term enrichment per module (R/dfam_terms.R; motifs.dfam_terms) ---------
+## ---- table02n / table02o, Figure 2f: Dfam term enrichment per module (R/dfam_terms.R; motifs.dfam_terms) ---------
 dt_cfg <- mc$dfam_terms %||% list()
-dt_tabs <- c("table02g_dfam_module_terms", "table02h_dfam_universal")
+dt_tabs <- c("table02n_dfam_module_terms", "table02o_dfam_universal")
 if (!isFALSE(dt_cfg$enabled) && exists("dfam") && nrow(dfam) && !is.null(cfg$repeat_consensus_fasta)) {
   cons <- read_consensus_fasta(cfg$repeat_consensus_fasta)
   widths <- unique(feat[, .(family_id, width)])
@@ -295,8 +295,8 @@ if (!isFALSE(dt_cfg$enabled) && exists("dfam") && nrow(dfam) && !is.null(cfg$rep
                            universal_frac = as.numeric(dt_cfg$universal_frac %||% 0.75),
                            null = dt_null, exact_max = as.integer(dt_cfg$exact_max %||% 20000))
   dtt <- dtr$terms; dtu <- dtr$universal
-  wt(dtt, cfg, "table02g_dfam_module_terms")
-  wt(dtu[n_families_matched > 0], cfg, "table02h_dfam_universal")
+  wt(dtt, cfg, "table02n_dfam_module_terms")
+  wt(dtu[n_families_matched > 0], cfg, "table02o_dfam_universal")
   fdr19 <- as.numeric(dt_cfg$fdr %||% 0.05)
   ## resolution floor of the families null: say so loudly when no test could reach the FDR
   if (dt_null == "families") {
@@ -311,7 +311,7 @@ if (!isFALSE(dt_cfg$enabled) && exists("dfam") && nrow(dfam) && !is.null(cfg$rep
       dtt[level == "class_family" & significant == TRUE, .N], " module x class/family and ",
       dtt[level == "class" & significant == TRUE, .N], " module x class enrichments at q < ", fdr19, "; ",
       dtu[universal == TRUE, .N], " universal consensus sequences")
-  ## Figure 19: module x term, z of the enrichment; terms significant in >= 1 module (else the 25 best p)
+  ## Figure 2f: module x term, z of the enrichment; terms significant in >= 1 module (else the 25 best p)
   sigt <- dtt[significant == TRUE, unique(paste(level, term))]
   if (!length(sigt)) sigt <- head(dtt[status == "tested"][order(p), unique(paste(level, term))], 25)
   pd <- dtt[paste(level, term) %in% sigt]
@@ -320,21 +320,21 @@ if (!isFALSE(dt_cfg$enabled) && exists("dfam") && nrow(dfam) && !is.null(cfg$rep
                        levels = c("Dfam class/family", "Dfam class"))]
     pd[, cls := sub("/.*$", "", term)]
     pd[, term_f := factor(term, levels = rev(unique(pd[order(cls, term), term])))]
-    pd[, mod_lab := factor(module_id, levels = sort(unique(module_id)))]   # module ids only; members are in table02g (families)
+    pd[, mod_lab := factor(module_id, levels = sort(unique(module_id)))]   # module ids only; members are in table02n (families)
     pd[, mark := fifelse(significant, "*", fifelse(grepl("implied", status), "i", ""))]
     lim19 <- max(2, quantile(abs(pd$z), 0.98, na.rm = TRUE))
     p19 <- ggplot(pd, aes(mod_lab, term_f, fill = pmax(-lim19, pmin(lim19, z)))) + geom_tile(colour = "white") +
       geom_text(aes(label = mark), size = 3) + facet_grid(lev ~ ., scales = "free_y", space = "free_y") +
       scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0, na.value = "grey90",
                            limits = c(-lim19, lim19), name = "Enrichment\n(z vs null)") +
-      labs(x = "Module (members: table02g_dfam_module_terms, column families)", y = NULL,
+      labs(x = "Module (members: table02n_dfam_module_terms, column families)", y = NULL,
            title = "Dfam repeat groups matched by each module's motifs",
            subtitle = sprintf("Length-corrected FIMO scores; null: %s; * q < %g (BH per level)\ni = class implied by a significant class/family (elim); grey = not tested",
                               dt_null, fdr19)) +
       theme_minimal(base_size = 9) + theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 7),
                                            panel.grid = element_blank(), plot.title.position = "plot")
-    save_plot(p19, cfg, "fig19_dfam_module_terms", max(7, 3 + 0.35 * uniqueN(pd$mod_lab)), max(4, 2 + 0.2 * uniqueN(pd$term)))
-    fig_note(cfg, "fig19_dfam_module_terms",
+    save_plot(p19, cfg, "fig02f_dfam_module_terms", max(7, 3 + 0.35 * uniqueN(pd$mod_lab)), max(4, 2 + 0.2 * uniqueN(pd$term)))
+    fig_note(cfg, "fig02f_dfam_module_terms",
              sprintf("%d modules x %d terms shown (%s); %d consensus sequences in the library, %d universal (matched by >= %g%% of families at length-corrected p <= %g).",
                      uniqueN(pd$module_id), uniqueN(pd$term),
                      if (dtt[significant == TRUE, .N]) "terms significant in at least one module" else "no term significant: the 25 smallest p",
@@ -343,7 +343,7 @@ if (!isFALSE(dt_cfg$enabled) && exists("dfam") && nrow(dfam) && !is.null(cfg$rep
   }
 } else {
   unlink(file.path(cfg$tables, paste0(dt_tabs, ".tsv")))
-  unlink(file.path(cfg$figures, paste0("fig19_dfam_module_terms.", c("png", "pdf"))))
+  unlink(file.path(cfg$figures, paste0("fig02f_dfam_module_terms.", c("png", "pdf"))))
   if (!isFALSE(dt_cfg$enabled)) msg("NOTE: no Dfam term enrichment (needs repeat_consensus_fasta and Dfam matches)")
 }
 
@@ -361,8 +361,8 @@ if (nrow(m) >= 1 && ncol(m) >= 1) {
                                     annotation_col = ann_c, fontsize = 8,
                                     color = colorRampPalette(c("white", "#2a78d6", "#0c447c"))(50),
                                     main = "Motif family prevalence (% of peaks with >= 1 site)"),
-                cfg, "fig01_motif_prevalence_heatmap", width = max(8, 3 + 0.3 * ncol(m)), height = max(5, 3 + 0.22 * nrow(m)))
-  fig_note(cfg, "fig01_motif_prevalence_heatmap",
+                cfg, "fig02a_motif_prevalence_heatmap", width = max(8, 3 + 0.3 * ncol(m)), height = max(5, 3 + 0.22 * nrow(m)))
+  fig_note(cfg, "fig02a_motif_prevalence_heatmap",
            sprintf("Showing %d of %d motif families: the %d most enriched over the genomic background (fold enrichment, then %% of peaks) in each of %d samples, combined.",
                    nrow(m), nrow(t2), top_n1, ncol(m)))
 }
@@ -379,8 +379,8 @@ p2 <- ggplot(t2p, aes(median_pct_peaks, mean_sites_per_hit_peak, colour = pct_si
   scale_y_log10() +
   labs(x = "Median % of peaks with the motif", y = "Mean sites per occupied peak (log scale)",
        title = "Repeat-likeness of motif families", shape = NULL) + theme_x()
-save_plot(p2, cfg, "fig02_repeat_likeness_scatter", 8, 6)
-fig_note(cfg, "fig02_repeat_likeness_scatter",
+save_plot(p2, cfg, "fig02b_repeat_likeness_scatter", 8, 6)
+fig_note(cfg, "fig02b_repeat_likeness_scatter",
          sprintf("%d motif families plotted (%d with no sites in any peak omitted); %d outliers labelled.",
                  nrow(t2p), nrow(t2) - nrow(t2p), sum(t2p$is_outlier)))
 
@@ -401,8 +401,8 @@ if (nrow(per3)) {
     facet_wrap(~family, scales = "free_y", ncol = 4) +
     labs(x = "Distance between adjacent same-strand sites (bp)", y = "Site pairs",
          title = "Motif site spacing (fixed periods indicate tandem repeats)") + theme_x(9)
-  save_plot(p3, cfg, "fig03_motif_spacing", 13, 1.5 + 2.2 * ceiling(length(showf) / 4))
-  fig_note(cfg, "fig03_motif_spacing",
+  save_plot(p3, cfg, "fig02c_motif_spacing", 13, 1.5 + 2.2 * ceiling(length(showf) / 4))
+  fig_note(cfg, "fig02c_motif_spacing",
            paste(sprintf("Top %d of %d families ranked by periodicity strength (share of site pairs at the most common spacing; families with >= 30 site pairs).",
                          length(showf), nrow(t2)),
                  if (wide3) sprintf("Spacing measured in wider windows than the motif scan: each peak extended to at least summit +/- %s bp, overlapping windows merged (motifs.spacing_flank), spacings up to %s bp. Sites far from the summit can lie in unbound flanking DNA, so these spacings describe the sequence around peaks (e.g. a repeat's period), not bound sites.",
@@ -410,10 +410,10 @@ if (nrow(per3)) {
                  else sprintf("Spacing measured inside the scanned windows; spacings longer than the windows cannot occur (set motifs.spacing_flank to measure them in wider windows).")))
 }
 
-## ---------------- Figure 17: co-occupancy modules of the families --------------------------------------
+## ---------------- Figure 2d: co-occupancy modules of the families --------------------------------------
 lay_f <- file.path(cfg$work, "motifs", "family_module_layout.tsv")
 if (!is.null(mods) && exists("mp") && nrow(mp) && "combined" %in% names(mp) && file.exists(lay_f)) {
-  ## Figure 17 (method leiden): (a) network of families, edges = combined similarity >= min_edge, colour = primary
+  ## Figure 2d (method leiden): (a) network of families, edges = combined similarity >= min_edge, colour = primary
   ## module, ring = also a secondary member; (b) module x module: mean combined similarity, number of shared families
   ly <- fread(lay_f, na.strings = "NA")
   fmc <- mc$family_modules %||% list(); me17 <- as.numeric(fmc[["min_edge"]] %||% 0.1)
@@ -446,9 +446,9 @@ if (!is.null(mods) && exists("mp") && nrow(mp) && "combined" %in% names(mp) && f
   }
   p17 <- patchwork::wrap_plots(plots17, ncol = length(plots17), widths = c(1.4, rep(1, length(plots17) - 1)))
   nmod <- uniqueN(na.omit(mods$module_id))
-  save_plot(p17, cfg, "fig17_family_modules", 7 + 0.35 * nmod + 0.1 * nrow(ly), max(5, 3 + 0.08 * nrow(ly)))
+  save_plot(p17, cfg, "fig02d_family_modules", 7 + 0.35 * nmod + 0.1 * nrow(ly), max(5, 3 + 0.08 * nrow(ly)))
   sw <- if (file.exists(f <- file.path(cfg$work, "motifs", "family_module_sweep.tsv"))) fread(f) else data.table()
-  fig_note(cfg, "fig17_family_modules",
+  fig_note(cfg, "fig02d_family_modules",
            sprintf("%d families, %d modules (%d families in modules, %d secondary memberships); Leiden at resolution %s (%s); edges shown at combined similarity >= %g.",
                    nrow(ly), nmod, mods[membership == "primary", .N], mods[membership == "secondary", .N],
                    if (nrow(sw) && sw[chosen == TRUE, .N]) sw[chosen == TRUE, resolution] else "none",
@@ -468,14 +468,14 @@ if (!is.null(mods) && exists("mp") && nrow(mp) && "combined" %in% names(mp) && f
     labs(x = NULL, y = NULL) + theme_minimal(base_size = 8) +
     theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5), panel.grid = element_blank())
   sz <- max(5, 2 + 0.16 * length(ord))
-  save_plot(p17, cfg, "fig17_family_modules", sz + 1.2, sz)
+  save_plot(p17, cfg, "fig02d_family_modules", sz + 1.2, sz)
   thr17 <- mc$family_cooccupancy_min
-  fig_note(cfg, "fig17_family_modules",
+  fig_note(cfg, "fig02d_family_modules",
            sprintf("%d families with enough sites to compare, in %d modules (%d with more than one family); module = average site co-occupancy >= %s. Families are not merged; families outside every comparison (too few sites) are not shown.",
                    length(ord), uniqueN(cmp$module_id), cmp[, uniqueN(family_id), by = module_id][V1 > 1, .N], thr17))
 }
 
-## ---------------- Inverted repeats (step 05, inverted_repeats.enabled): table02e, table02f, Figure 18 ---------
+## ---------------- Inverted repeats (step 05, inverted_repeats.enabled): table02k, table02l, Figure 2e ---------
 ## A window "has" an inverted repeat when einverted found one with a non-low-complexity stem.
 ## Peaks vs their dinucleotide shuffles: paired by window, exact McNemar test (binomial on the discordant windows).
 ## Peaks vs genomic background windows: independent sets, Fisher's exact test. BH across samples (or classes).
@@ -516,7 +516,7 @@ if (isTRUE(cfg$inverted_repeats$enabled %||% TRUE) && any(file.exists(ir_files))
   kb <- dcast(irs, sample_id ~ set, value.var = c("ir_per_kb", "median_arm", "median_loop"))
   t2e <- merge(t2e, kb, by = "sample_id", all.x = TRUE)
   t2e <- merge(S[, .(sample_id)], t2e, by = "sample_id")
-  wt(t2e, cfg, "table02e_inverted_repeats")
+  wt(t2e, cfg, "table02k_inverted_repeats")
 
   ## by CenSat class, all samples pooled (a window = one sample's peak window); background where >= 20 windows
   t2f <- irw[, {
@@ -533,12 +533,12 @@ if (isTRUE(cfg$inverted_repeats$enabled %||% TRUE) && any(file.exists(ir_files))
   t2f[, censat_label := pretty_censat(censat_class)]
   setcolorder(t2f, c("censat_class", "censat_label"))
   setorder(t2f, -n_windows)
-  wt(t2f, cfg, "table02f_inverted_repeats_by_censat")
+  wt(t2f, cfg, "table02l_inverted_repeats_by_censat")
   msg("inverted repeats: ", t2e[q_vs_shuffled < 0.05 & fold_vs_shuffled > 1, .N], " of ", nrow(t2e),
       " samples with more peak windows holding one than their dinucleotide shuffles (q < 0.05); ",
       t2e[q_vs_background < 0.05 & fold_vs_background > 1, .N], " more than genomic background")
 
-  ## Figure 18: per sample, and per CenSat class (pooled)
+  ## Figure 2e: per sample, and per CenSat class (pooled)
   a18 <- melt(t2e[, .(sample_id, peaks = pct_peaks, `dinucleotide shuffle` = pct_shuffled, `genomic background` = pct_background)],
               id.vars = "sample_id", variable.name = "set", value.name = "pct")
   a18[, `:=`(panel = "by sample", x = sample_id)]
@@ -568,12 +568,12 @@ if (isTRUE(cfg$inverted_repeats$enabled %||% TRUE) && any(file.exists(ir_files))
     labs(x = NULL, y = "% of windows with an inverted repeat") + theme_minimal(base_size = 9) +
     theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "top",
           plot.margin = margin(5, 5, 5, 25))
-  save_plot(p18, cfg, "fig18_inverted_repeats", max(7, 0.4 * max(nrow(t2e), nrow(t2f)) + 3), 8)
+  save_plot(p18, cfg, "fig02e_inverted_repeats", max(7, 0.4 * max(nrow(t2e), nrow(t2f)) + 3), 8)
   ir <- cfg$inverted_repeats %||% list()
-  fig_note(cfg, "fig18_inverted_repeats",
-           sprintf("einverted: match %s, mismatch %s, gap %s, score >= %s, span <= %s bp; stems with fewer than %s distinct trinucleotides in the left arm excluded (counted in table02e). * q < 0.05, peaks vs their dinucleotide shuffles (exact McNemar, BH). %d windows in %d samples.",
+  fig_note(cfg, "fig02e_inverted_repeats",
+           sprintf("einverted: match %s, mismatch %s, gap %s, score >= %s, span <= %s bp; stems with fewer than %s distinct trinucleotides in the left arm excluded (counted in table02k). * q < 0.05, peaks vs their dinucleotide shuffles (exact McNemar, BH). %d windows in %d samples.",
                    ir$match %||% 3, ir$mismatch %||% -4, ir$gap %||% 12, ir$threshold %||% 50, ir$max_span %||% 200,
                    ir$min_trimer_types %||% 4, sum(t2e$n_windows), nrow(t2e)))
 } else {
-  unlink(file.path(cfg$tables, c("table02e_inverted_repeats.tsv", "table02f_inverted_repeats_by_censat.tsv")))
+  unlink(file.path(cfg$tables, c("table02k_inverted_repeats.tsv", "table02l_inverted_repeats_by_censat.tsv")))
 }

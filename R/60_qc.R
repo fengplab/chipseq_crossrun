@@ -1,10 +1,10 @@
 #!/usr/bin/env Rscript
 ## Quality control: mappability and fragment (insert) sizes.
-## Tables:  qc01_peak_mappability_models, qc01b_peak_mappability_by_sample, qc01c_mappability_score_by_censat,
-##          qc01d_mappability_score_rho_by_sample,
-##          qc02_censat_mappability_stats, qc03_insert_size_stats
-## Figures: qc01_peak_mappability_vs_score, qc02_peak_mappability_by_censat (violins),
-##          qc03_insert_<sample> (one per IP sample), qc04_insert_median_shift
+## Tables:  table08a_peak_mappability_models, table08b_peak_mappability_by_sample, table08c_mappability_score_by_censat,
+##          table08d_mappability_score_rho_by_sample,
+##          table08e_censat_mappability_stats, table08f_insert_size_stats
+## Figures: fig08a_peak_mappability_vs_score, fig08b_peak_mappability_by_censat (violins),
+##          fig08c_insert_<sample> (one per IP sample), fig08d_insert_median_shift
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
 cfg <- args_config()
 qcc <- cfg$qc %||% list()
@@ -12,7 +12,7 @@ if (isFALSE(qcc$enabled)) { msg("qc disabled"); quit(save = "no") }
 k <- qcc$mappability_k %||% 150
 Q <- file.path(cfg$work, "qc")
 S <- samples_dt(cfg)
-clear_figures(cfg, "^qc")
+clear_figures(cfg, "^fig08[a-f]_")
 cls_name <- function(x) ifelse(x == "outside_censat", "Outside CenSat regions",
                                ifelse(x == "genome", "Whole genome", pretty_censat(x)))
 wrap <- function(x, w = 26) stringr_wrap(x, w)
@@ -72,7 +72,7 @@ if (!is.null(pm) && nrow(pm)) {
   mods[, q_value := bh(p_value), by = model]
   mods[, note := if (multi) "sample included as a fixed effect (absorbs between-sample differences in score scale)" else ""]
   setcolorder(mods, c("model", "term", "term_label", "estimate", "std_error", "ci_low", "ci_high", "p_value", "q_value", "n_peaks", "r_squared", "note"))
-  wt(mods, cfg, "qc01_peak_mappability_models")
+  wt(mods, cfg, "table08a_peak_mappability_models")
 
   bys <- pm[, {
     ct <- if (.N >= 5 && uniqueN(log2_score) > 1) suppressWarnings(cor.test(mean_mappability, log2_score, method = "spearman", exact = FALSE)) else NULL
@@ -81,7 +81,7 @@ if (!is.null(pm) && nrow(pm)) {
       spearman_rho_score = if (is.null(ct)) NA_real_ else unname(ct$estimate), p_value = if (is.null(ct)) NA_real_ else ct$p.value)
   }, by = sample_id]
   bys[, q_value := bh(p_value)]
-  wt(bys, cfg, "qc01b_peak_mappability_by_sample")
+  wt(bys, cfg, "table08b_peak_mappability_by_sample")
 
   topc <- head(levels(pm$category), 12)
   if (has_score) {
@@ -102,7 +102,7 @@ if (!is.null(pm) && nrow(pm)) {
   }, by = .(category, sample_id)]
   wt(rs[, .(censat_class = as.character(category), sample_id = as.character(sample_id), n_peaks, spearman_rho,
             note = fifelse(is.na(spearman_rho), sprintf("not computed: fewer than %d peaks or no variation", min_n), ""))
-       ][order(censat_class, sample_id)], cfg, "qc01d_mappability_score_rho_by_sample")
+       ][order(censat_class, sample_id)], cfg, "table08d_mappability_score_rho_by_sample")
   tr <- rs[, {
     r <- spearman_rho[is.finite(spearman_rho)]
     tst <- length(r) >= min_s && any(r != 0)
@@ -121,7 +121,7 @@ if (!is.null(pm) && nrow(pm)) {
                        "Wilcoxon signed-rank, per-sample rho vs 0, two-sided; BH across classes")]
   wt(tr[, .(censat_class = as.character(category), n_peaks, n_samples, n_samples_tested, median_rho, min_rho, max_rho,
             n_rho_positive, n_rho_negative, p_value, min_possible_p, q_value, test)][order(q_value, -abs(median_rho))],
-     cfg, "qc01c_mappability_score_by_censat")
+     cfg, "table08c_mappability_score_by_censat")
 
   ## (2) The shape, not a slope: per score decile (within-sample percentile), the median and interquartile range of
   ##     peak mappability, drawn over the density of all peaks. A threshold or plateau shows as such.
@@ -155,11 +155,11 @@ if (!is.null(pm) && nrow(pm)) {
                           "Label: Spearman rho computed within each sample; the median across samples, and q from a Wilcoxon signed-rank test across samples (BH across classes).",
                           sep = "\n")) +
     theme_x(9) + theme(legend.position = "right")
-  save_plot(p1, cfg, "qc01_peak_mappability_vs_score", 13, 1.5 + 2.6 * ceiling(length(topc) / 4))
-  fig_note(cfg, "qc01_peak_mappability_vs_score",
+  save_plot(p1, cfg, "fig08a_peak_mappability_vs_score", 13, 1.5 + 2.6 * ceiling(length(topc) / 4))
+  fig_note(cfg, "fig08a_peak_mappability_vs_score",
            sprintf("%d peaks from %d samples; %d CenSat classes with the most peaks shown. Per-sample Spearman rho differed from 0 across samples (q < 0.05) in %d of %d tested classes.",
                    nrow(pm), uniqueN(pm$sample_id), length(topc), tr[!is.na(q_value) & q_value < 0.05, .N], tr[!is.na(p_value), .N]))
-  } else fig_note(cfg, "qc01__summary", "Not drawn: every peak has the same score, so mappability cannot be related to it.")
+  } else fig_note(cfg, "fig08a__summary", "Not drawn: every peak has the same score, so mappability cannot be related to it.")
 
 }
 
@@ -182,7 +182,7 @@ if (!is.null(h) && nrow(h)) {
   }
   setcolorder(st, c("class", "class_name"))
   setorder(st, mean_mappability)
-  wt(st, cfg, "qc02_censat_mappability_stats")
+  wt(st, cfg, "table08e_censat_mappability_stats")
 
 }
 
@@ -202,8 +202,8 @@ if (exists("pm") && !is.null(pm) && nrow(pm)) {
     labs(x = NULL, y = sprintf("Peak mean per-base mappability (k = %d)", k), title = "Peak mappability by CenSat class (all samples)",
          subtitle = "Red line: median per-base mappability of the whole class genome-wide; black dot: median of the class's peaks") +
     theme_x(9) + theme(axis.text.x = element_text(angle = 40, hjust = 1))
-  save_plot(p2, cfg, "qc02_peak_mappability_by_censat", max(10, 2 + 0.75 * nrow(cnt)), 6.5)
-  fig_note(cfg, "qc02_peak_mappability_by_censat", sprintf("%d peaks from %d samples.%s", nrow(pm), uniqueN(pm$sample_id),
+  save_plot(p2, cfg, "fig08b_peak_mappability_by_censat", max(10, 2 + 0.75 * nrow(cnt)), 6.5)
+  fig_note(cfg, "fig08b_peak_mappability_by_censat", sprintf("%d peaks from %d samples.%s", nrow(pm), uniqueN(pm$sample_id),
            if (is.null(ref)) " Genome-wide class medians unavailable (no mappability histogram)." else ""))
 }
 
@@ -228,12 +228,12 @@ if (!is.null(libs) && nrow(libs)) {
     }, by = .(library_id, class, class_name)]
     stt <- merge(used, stt, by = "library_id")
     setorder(stt, library_id, -n_fragments)
-    wt(stt, cfg, "qc03_insert_size_stats")
+    wt(stt, cfg, "table08f_insert_size_stats")
 
     ## one figure per IP sample: IP and its control, per class (top 11 classes by IP fragments + outside).
     ## These are extra figures (extra_plots.insert_sizes), written to <outdir>/extra/insert_sizes/ and not part of the report.
-    clear_figures(cfg, "^qc03_insert_")
-    fig_note(cfg, "qc03__summary", "")
+    clear_figures(cfg, "^fig08c_insert_")
+    fig_note(cfg, "fig08c__summary", "")
     xdir <- file.path(cfg$outdir, "extra", "insert_sizes")
     do_ins <- isTRUE((cfg$extra_plots %||% list())$insert_sizes %||% TRUE)
     if (do_ins) dir.create(xdir, showWarnings = FALSE, recursive = TRUE)
@@ -283,8 +283,8 @@ if (!is.null(libs) && nrow(libs)) {
         scale_fill_gradient2(low = "#2a78d6", mid = "#f7f6f2", high = "#e34948", name = "IP - control\nmedian (bp)") +
         labs(x = NULL, y = NULL, title = "Median insert size, IP minus control, by CenSat class") +
         theme_x(9) + theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "right")
-      save_plot(p5, cfg, "qc04_insert_median_shift", max(9, 4 + 0.35 * uniqueN(sh$sample_id)), 2.5 + 0.35 * length(cl_order))
-      fig_note(cfg, "qc04_insert_median_shift", "Cells with fewer than 50 fragments in either library are left blank.")
+      save_plot(p5, cfg, "fig08d_insert_median_shift", max(9, 4 + 0.35 * uniqueN(sh$sample_id)), 2.5 + 0.35 * length(cl_order))
+      fig_note(cfg, "fig08d_insert_median_shift", "Cells with fewer than 50 fragments in either library are left blank.")
     }
   }
 }
@@ -333,7 +333,7 @@ if (length(shape_files)) {
     for (m in names(mets)) s5[, (paste0("q_vs_outside_", m)) := bh(get(paste0("p_vs_outside_", m)))]
     s5[, censat_class := as.character(category)][, category := NULL]
     setcolorder(s5, "censat_class")
-    wt(s5[order(-n_peaks)], cfg, "qc05_peak_strand_stacking_by_censat")
+    wt(s5[order(-n_peaks)], cfg, "table08g_peak_strand_stacking_by_censat")
 
     top5 <- head(levels(shp$category), 12)
     lp <- melt(shp[category %in% top5, c("category", names(mets)), with = FALSE], id.vars = "category", variable.name = "metric")
@@ -347,11 +347,11 @@ if (length(shape_files)) {
       labs(x = NULL, y = NULL, title = "Strand balance and read stacking in peaks, by CenSat class",
            subtitle = sprintf("Peaks with at least %d reads (read 1 of each fragment); black dot = median", minr)) +
       theme_x(9) + theme(axis.text.x = element_text(angle = 40, hjust = 1))
-    save_plot(p6, cfg, "qc05_peak_strand_stacking", max(10, 2 + 0.8 * length(top5)), 10)
-    fig_note(cfg, "qc05_peak_strand_stacking",
-             sprintf("%d of %d peaks (all IP samples) have at least %d reads and are shown; tests against peaks outside CenSat are in qc05_peak_strand_stacking_by_censat.",
+    save_plot(p6, cfg, "fig08e_peak_strand_stacking", max(10, 2 + 0.8 * length(top5)), 10)
+    fig_note(cfg, "fig08e_peak_strand_stacking",
+             sprintf("%d of %d peaks (all IP samples) have at least %d reads and are shown; tests against peaks outside CenSat are in table08g_peak_strand_stacking_by_censat.",
                      nrow(shp), n_all, minr))
-  } else fig_note(cfg, "qc05__summary", sprintf("No peak has at least %d reads (qc.shape_min_reads).", minr))
+  } else fig_note(cfg, "fig08e__summary", sprintf("No peak has at least %d reads (qc.shape_min_reads).", minr))
 }
 
 ## =============================== 5. peak summits relative to CenSat array edges (QC6) ==========
@@ -382,7 +382,7 @@ if (!is.null(ap) && nrow(ap)) {
     s6[, q_value := bh(p_value)]
     s6[, class_name := cls_name(class)]
     setcolorder(s6, c("class", "class_name"))
-    wt(s6[order(q_value)], cfg, "qc06_array_edge_distance_by_censat")
+    wt(s6[order(q_value)], cfg, "table08h_array_edge_distance_by_censat")
     top6 <- head(s6[order(-n_peaks), class], 12)
     lab6 <- s6[class %in% top6, .(class, panel = wrap(sprintf("%s (%d peaks)", class_name, n_peaks), 32),
                                   txt = sprintf("KS D = %.2f, q %s", ks_D, ifelse(q_value < 2.2e-16, fmt_q(q_value), paste("=", fmt_q(q_value)))))]
@@ -396,9 +396,9 @@ if (!is.null(ap) && nrow(ap)) {
       facet_wrap(~panel, ncol = 4) +
       labs(x = "Distance from summit to the nearest edge of its CenSat array (bp, log scale)", y = "Cumulative fraction",
            title = "Position of peak summits within CenSat arrays") + theme_x(9)
-    save_plot(p7, cfg, "qc06_array_edge_distance", 13, 1.8 + 2.6 * ceiling(length(top6) / 4))
-    fig_note(cfg, "qc06_array_edge_distance",
+    save_plot(p7, cfg, "fig08f_array_edge_distance", 13, 1.8 + 2.6 * ceiling(length(top6) / 4))
+    fig_note(cfg, "fig08f_array_edge_distance",
              sprintf("%d peak summits in %d classes with at least %d peaks (all samples; a region bound in several samples counts once per sample); %d random positions per peak.",
                      sum(s6$n_peaks), nrow(s6), minp, draws))
-  } else fig_note(cfg, "qc06__summary", sprintf("No CenSat class has at least %d peak summits (qc.edge_min_peaks).", minp))
+  } else fig_note(cfg, "fig08f__summary", sprintf("No CenSat class has at least %d peak summits (qc.edge_min_peaks).", minp))
 }

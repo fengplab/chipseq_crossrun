@@ -31,16 +31,22 @@ def header(path):
         return fh.readline().rstrip("\n\r").split("\t")
 
 
+def fig_number(prefix):
+    """Report number from a figure prefix: figNN<letter> -> 'N<letter>' (fig03d -> '3d')."""
+    m = re.fullmatch(r"fig(\d{2})([a-z])", prefix)
+    if not m:
+        raise SystemExit(f"[report] figure id '{prefix}' in report/figures.yaml is not figNN<letter>")
+    return f"{int(m.group(1))}{m.group(2)}"
+
+
 def subcaption(prefix, stem, cfg):
     """Readable sub-figure caption from the file name."""
     rest = stem[len(prefix):].strip("_")
-    if prefix in ("fig04", "fig07"):
+    if prefix in ("fig03a", "fig03d"):
         return "Centromeric/satellite (CenSat) classes" if "censat" in rest else "RepeatMasker classes"
-    if prefix == "fig12":
+    if prefix == "fig06c":
         return "Samples grouped by '%s'" % rest.replace("upset_", "", 1)
-    if prefix == "fig15":
-        return "Series: %s" % rest.replace("timecourse_", "", 1)
-    if prefix == "qc03":
+    if prefix == "fig08c":
         return "Sample: %s" % rest.replace("insert_", "", 1)
     return ""
 
@@ -97,7 +103,7 @@ def main():
                  f"Repeat enrichment null model: {esc(str(rep.get('null_model', 'uniform')))}, "
                  f"{esc(str(rep.get('n_shuffles', '')))} shuffles, overlap rule '{esc(str(rep.get('overlap_rule', 'midpoint')))}'. "
                  f"Known-motif databases: {esc(dbs)}. Binding-model bin size: "
-                 f"{esc(str((cfg.get('bins') or {}).get('size') or (cfg.get('bins') or {}).get('tuning_record') or 'not set'))}. Figure numbers match the figure file names; optional figures that were not "
+                 f"{esc(str((cfg.get('bins') or {}).get('size') or (cfg.get('bins') or {}).get('tuning_record') or 'not set'))}. Figures and tables are numbered by report section (Figure 3d and table03d_* belong to section 3), matching the file names; optional figures that were not "
                  "produced in this run are skipped. Tables are not included here; see the <code>tables/</code> folder and the "
                  "data dictionary at the end.</div>")
 
@@ -111,10 +117,8 @@ def main():
             summary = notes.get(prefix + "__summary") or next((v for k, v in notes.items() if k.startswith(prefix + "_") and k.endswith("__summary")), None)
             if not files and not summary:
                 continue
-            # numbering matches the file names: fig07_* = Figure 7, qc02_* = Figure QC2, pk01_* = Figure P1, mod03_* = Figure M3
-            fig_no = (str(int(prefix[3:])) if prefix.startswith("fig")
-                      else "M" + str(int(prefix[3:])) if prefix.startswith("mod")
-                      else "P" + str(int(prefix[2:])) if prefix.startswith("pk") else "QC" + str(int(prefix[2:])))
+            # numbering matches the file names: fig03d_* = Figure 3d (report section 3, fourth figure)
+            fig_no = fig_number(prefix)
             n_figs += 1
             anchor = f"fig{fig_no}"
             toc.append(f"<li><a href='#{anchor}'>Figure {fig_no}. {esc(f['title'])}</a></li>")
@@ -129,7 +133,7 @@ def main():
             for i, p in enumerate(files):
                 stem = os.path.splitext(os.path.basename(p))[0]
                 sub = subcaption(prefix, stem, cfg)
-                label = f"Figure {fig_no}{chr(97 + i) if len(files) > 1 else ''}"
+                label = f"Figure {fig_no}{('.' + str(i + 1)) if len(files) > 1 else ''}"
                 note = notes.get(stem, "")
                 with open(p, "rb") as fh:
                     data = base64.b64encode(fh.read()).decode()
@@ -141,7 +145,7 @@ def main():
             b.append("</div>")
             sec_parts.append("".join(b))
         if sec_parts:
-            body.append(f"<h2>{esc(sec['title'])}</h2>" + "".join(sec_parts))
+            body.append(f"<h2>{int(sec['figures'][0][3:5])}. {esc(sec['title'])}</h2>" + "".join(sec_parts))
 
     # ---------------- data dictionary ----------------
     exact, generic, regex, sample_desc, table_desc = {}, {}, [], {}, {}

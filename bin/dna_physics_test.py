@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DNA physical properties, step 3 of 3 (steps/23_dna_physics.sh): compare the site sets, per family and per module.
+"""DNA physical properties, step 3 of 3 (steps/12_dna_physics.sh): compare the site sets, per family and per module.
 
 Units: every family with features (work/dna_physics/<family>.features.tsv), and every co-occupancy module
 (--modules, primary members; its sets are the union of its members' sets, a position counted once per set).

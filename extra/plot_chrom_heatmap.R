@@ -1,7 +1,7 @@
 ## Peaks-per-chromosome heatmap for a figure panel, drawn at its printed size so the text comes out at a fixed point
-## size. Same data and colours as the report's pk02 figure: one row per sample, one column per chromosome, tile
+## size. Same data and colours as the report's fig01b figure: one row per sample, one column per chromosome, tile
 ## colour = log2(share of the sample's peaks / share of the genome), tile text = number of peaks.
-## Usage: Rscript extra/plot_chrom_heatmap.R <crossrun_out>/tables/table00b_peaks_by_chromosome.tsv [options]
+## Usage: Rscript extra/plot_chrom_heatmap.R <crossrun_out>/tables/table01b_peaks_by_chromosome.tsv [options]
 ##   --out FILE              .png, .pdf or .svg (default chrom_heatmap.pdf)
 ##   --width W               figure width in inches = the width it will be placed at (default 5.75)
 ##   --height H              figure height in inches (default: fitted to the number of samples)

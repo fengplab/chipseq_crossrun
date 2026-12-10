@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Genome-wide FIMO sites of every motif family representative, cached per motif + genome + threshold.
-# Shared by step 05 (genome-wide site tables, motifs.genome_sites) and step 16 (bin table), so the genome is scanned
+# Shared by step 05 (genome-wide site tables, motifs.genome_sites) and step 17 (bin table), so the genome is scanned
 # once per family whichever step runs first.
 # Usage: bash bin/genome_fimo.sh <work>/config.env
 # Writes:

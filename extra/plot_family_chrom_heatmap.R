@@ -1,6 +1,6 @@
 ## Heatmap of motif sites in peaks by chromosome: one row per family (by family number), one column per chromosome.
 ## Usage: Rscript extra/plot_family_chrom_heatmap.R <table> [out.png] [metric]
-##   <table>: tables/table02j_genome_sites_by_chromosome.tsv (work/scan/genome_sites.by_chrom.tsv is the same file)
+##   <table>: tables/table02g_genome_sites_by_chromosome.tsv (work/scan/genome_sites.by_chrom.tsv is the same file)
 ##   metric : pct    (default) % of the family's in-peak sites that lie on the chromosome
 ##            count  number of in-peak sites on the chromosome
 ##            log2   log2(share of the family's in-peak sites on the chromosome / share of the genome the chromosome

@@ -3,22 +3,22 @@
 ##         (per-BAM counts of the filtered BAMs), both from steps/09_peak_info.sh; work/annot/contigs.tsv
 ## chrM and viral reads come from the pipeline's contig_reads.tsv when it exists (counted before host filtering, duplicates
 ## removed); shares are of all reads (total_reads_dedup, unaligned included). Libraries without it fall back to the filtered BAM.
-## Tables:  table00c_contig_reads (sample x library x contig), qc07_viral_mapq_summary (MAPQ before the viral filter)
-## Figure:  pk05_viral_reads (Figure P5)
-## Also writes work/contigs/contig_reads.tsv, which the pie charts (step 19) reuse.
+## Tables:  table01c_contig_reads (sample x library x contig), table01d_viral_mapq_summary (MAPQ before the viral filter)
+## Figure:  fig01e_viral_reads (Figure 1e)
+## Also writes work/contigs/contig_reads.tsv, which the pie charts (step 22) reuse.
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
 suppressPackageStartupMessages(library(patchwork))
 cfg <- args_config()
-clear_figures(cfg, "^pk05_")
-fig_note(cfg, "pk05__summary", "")
+clear_figures(cfg, "^fig01e_")
+fig_note(cfg, "fig01e__summary", "")
 vmq <- as.integer((cfg$contigs %||% list())$viral_mapq %||% 10)
 
 B <- rd(file.path(cfg$work, "contigs", "bams.tsv"))
 TB <- rd(file.path(cfg$work, "contigs", "tables.tsv"), colClasses = "character")
 CT <- rd(file.path(cfg$work, "annot", "contigs.tsv"))
 if ((is.null(B) || !nrow(B)) && (is.null(TB) || !nrow(TB)) || is.null(CT)) {
-  fig_note(cfg, "pk05__summary", "Not available: reads per contig were not counted (samtools missing or no BAM files in the manifest).")
-  msg("no per-contig read counts; Figure P5 skipped"); quit(save = "no")
+  fig_note(cfg, "fig01e__summary", "Not available: reads per contig were not counted (samtools missing or no BAM files in the manifest).")
+  msg("no per-contig read counts; Figure 1e skipped"); quit(save = "no")
 }
 if (is.null(B)) B <- data.table(sample_id = character(), library = character(), bam = character(), counts_file = character(), paired = integer())
 if (is.null(TB)) TB <- data.table(sample_id = character(), library = character(), contig_table = character(), viral_bam = character(),
@@ -133,7 +133,7 @@ if (!"IP" %in% names(ipc)) ipc[, IP := NA_real_]
 ipc[, log2_ip_vs_control := log2((IP + 1e-6) / (control + 1e-6))]
 ipc[is.na(IP) | is.na(control) | (IP == 0 & control == 0), log2_ip_vs_control := NA_real_]
 
-## table00c: one row per sample x library x contig, with the IP/control ratio for contig groups
+## table01c: one row per sample x library x contig, with the IP/control ratio for contig groups
 T0c <- L[, .(sample_id, library, contig, group, length, reads_all, reads = round(reads, 1), pct_reads = signif(pct_reads, 4),
              reads_per_mb = signif(reads_per_mb, 4), relative_coverage = signif(relative_coverage, 4), mean_depth, pct_genome_covered,
              count_source = source, viral_mapq = mapq_source, description)]
@@ -141,9 +141,9 @@ T0c[, reads_all := round(reads_all, 1)]
 T0c <- merge(T0c, ipc[, .(sample_id, contig = unit, log2_ip_vs_control = signif(log2_ip_vs_control, 4))], by = c("sample_id", "contig"), all.x = TRUE)
 T0c[group %in% c("nuclear", "unaligned"), log2_ip_vs_control := NA_real_]
 setorder(T0c, sample_id, library, contig)
-wt(T0c, cfg, "table00c_contig_reads")
+wt(T0c, cfg, "table01c_contig_reads")
 
-## ---------------- qc07: MAPQ of the viral reads before the viral filter ----------------
+## ---------------- table01d: MAPQ of the viral reads before the viral filter ----------------
 q_stats <- function(d) {
   d <- d[, .(n = sum(reads)), by = mapq][order(mapq)]
   tot <- sum(d$n)
@@ -186,9 +186,9 @@ if (nrow(miss7)) {
 Q7[, viral_mapq_cutoff := vmq]
 setcolorder(Q7, intersect(c("sample_id", "library", "contig", "group", "viral_mapq_cutoff"), names(Q7)))
 Q7 <- Q7[order(sample_id, library, match(group, c("viral", "excluded", "nuclear")), contig)]
-wt(Q7, cfg, "qc07_viral_mapq_summary")
+wt(Q7, cfg, "table01d_viral_mapq_summary")
 
-## ---------------- Figure P5 ----------------
+## ---------------- Figure 1e ----------------
 covs <- intersect(unlist(cfg$categorical_covariates), names(S))
 tv <- if (!is.null(cfg$time_var) && cfg$time_var %in% names(S)) cfg$time_var else NULL
 ord <- do.call(order, c(lapply(c(covs, tv), function(v) S[[v]]), list(S$sample_id)))
@@ -290,12 +290,12 @@ pE <- if (!nrow(UE)) NULL else ggplot(UE, aes(pct_genome_covered, sample_id, col
 top <- if (!is.null(strip)) (strip | pA | pB | pC) + plot_layout(widths = c(0.35, 2.2, 1.3, 1.3)) else (pA | pB | pC) + plot_layout(widths = c(2.2, 1.3, 1.3))
 bottom <- if (is.null(pE)) (pD1 | pD2) else (pD1 | pD2 | pE) + plot_layout(widths = c(1.4, 1.1, 1.1))
 fig <- (top / bottom) + plot_layout(heights = c(max(2.5, 0.28 * length(s_levels)), max(2.2, if (is.null(pE)) 0 else 0.22 * length(s_levels))))
-save_plot(fig, cfg, "pk05_viral_reads", 17, 4.5 + 0.28 * length(s_levels) + 2.6)
+save_plot(fig, cfg, "fig01e_viral_reads", 17, 4.5 + 0.28 * length(s_levels) + 2.6)
 vir_tot <- U[group == "viral" & library == "IP", .(r = round(sum(reads))), by = unit]
 src_note <- if (nrow(P)) sprintf("chrM and viral reads are the pipeline's counts before host filtering (contig_reads.tsv, duplicates removed); shares are of all reads, unaligned included (total_reads_dedup); host nuclear = mapped - duplicates - listed contigs. %s",
                                  if (nrow(LB)) "Libraries without contig_reads.tsv use the filtered BAM. " else "") else ""
-if (!length(viral_names)) msg("WARNING: no viral genomes configured (contigs.viral is empty), so Figure P5 shows host contigs only")
-fig_note(cfg, "pk05_viral_reads", sprintf("%s%sViral reads %s (contigs.viral_mapq; see qc07_viral_mapq_summary); host contigs are not MAPQ-filtered. %s",
+if (!length(viral_names)) msg("WARNING: no viral genomes configured (contigs.viral is empty), so Figure 1e shows host contigs only")
+fig_note(cfg, "fig01e_viral_reads", sprintf("%s%sViral reads %s (contigs.viral_mapq; see table01d_viral_mapq_summary); host contigs are not MAPQ-filtered. %s",
          if (!length(viral_names)) "No viral genomes were configured (contigs.viral), so only host contigs are shown. " else "", src_note,
          if (vmq > 0) sprintf("counted at MAPQ >= %d", vmq) else "not MAPQ-filtered", if (nrow(vir_tot)) paste0("Viral reads in IP libraries: ", paste(sprintf("%s %s", vir_tot$unit, format(vir_tot$r, big.mark = ",")), collapse = ", "), ".") else ""))
 msg("viral / excluded contig read summary done")

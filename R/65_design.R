@@ -3,9 +3,9 @@
 ## Covariates: categorical_covariates plus time_var binned at binding_models.time_bins. The run / batch variable is never a
 ## model term; it appears only in the association table, so confounding with run is visible.
 ## Outputs
-##   tables/design_samples.tsv          every manifest sample: included in the models or not, and why
-##   tables/design_estimability.tsv     one row per covariate level: reference, estimable, or dropped (aliased with ...)
-##   tables/design_associations.tsv     pairwise Cramer's V between covariates (and run)
+##   tables/table09a_design_samples.tsv          every manifest sample: included in the models or not, and why
+##   tables/table09b_design_estimability.tsv     one row per covariate level: reference, estimable, or dropped (aliased with ...)
+##   tables/table09c_design_associations.tsv     pairwise Cramer's V between covariates (and run)
 ##   work/models/estimable_terms.tsv    term, covariate, level, reference: the columns the binding models will use
 ##   work/models/design_matrix.tsv      sample_id + the estimable 0/1 columns
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
@@ -18,7 +18,7 @@ S0 <- samples_dt(cfg)
 has <- function(v) if (v %in% names(S0)) !is.na(S0[[v]]) & nzchar(S0[[v]]) else rep(FALSE, nrow(S0))
 S0[, included := has("bam_file") & has("control_bam")]
 S0[, reason := fifelse(included, "", fifelse(!has("bam_file"), "no IP BAM", "no control BAM"))]
-wt(S0[, .(sample_id, included, reason)], cfg, "design_samples")
+wt(S0[, .(sample_id, included, reason)], cfg, "table09a_design_samples")
 S <- S0[included == TRUE]
 msg(sprintf("design: %d manifest samples, %d with IP and control BAMs, %d left out%s", nrow(S0), nrow(S), nrow(S0) - nrow(S),
             if (nrow(S0) > nrow(S)) paste0(" (", paste(S0[included == FALSE, paste0(sample_id, ": ", reason)], collapse = "; "), ")") else ""))
@@ -85,7 +85,7 @@ est <- rbindlist(lapply(covs, function(v) {
 if (length(single)) est <- rbind(est, rbindlist(lapply(single, function(v) data.table(
   covariate = v, covariate_label = cov_lab(v), level = levels(droplevels(S[[v]])), n_samples = nrow(S), term = NA_character_,
   status = "single level (not estimable)", aliased_with = NA_character_))), fill = TRUE)
-wt(est[, !"term"], cfg, "design_estimability")
+wt(est[, !"term"], cfg, "table09b_design_estimability")
 
 ## pairwise associations, run included so its confounding with the covariates is visible
 cramers <- function(a, b) { t <- table(droplevels(a), droplevels(b)); k <- min(dim(t)) - 1
@@ -100,7 +100,7 @@ assoc <- rbindlist(if (length(av) >= 2) combn(av, 2, simplify = FALSE, FUN = fun
 }) else list())
 if (!nrow(assoc)) assoc <- data.table(variable_a = character(), variable_b = character(), label_a = character(), label_b = character(),
                                       cramers_v = numeric(), n_samples = integer(), note = character())
-wt(assoc[order(-cramers_v)], cfg, "design_associations")
+wt(assoc[order(-cramers_v)], cfg, "table09c_design_associations")
 
 ## for the binding models
 terms <- est[status == "estimable", .(term, covariate, level, reference = vapply(covariate, function(v) levels(droplevels(S[[v]]))[1], ""))]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genome-wide bin table for the binding models (step 16) and the bin-size tuning (tune/).
+"""Genome-wide bin table for the binding models (step 17) and the bin-size tuning (tune/).
 
 Subcommands (all coordinates 0-based half-open, BED convention; bins tile each host nuclear chromosome from 0):
 

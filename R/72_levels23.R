@@ -1,13 +1,13 @@
-## Binding models, Levels 2 and 3 (step 19), from the Level 1 tables of every modelled sample.
+## Binding models, Levels 2 and 3 (step 20), from the Level 1 tables of every modelled sample.
 ## Level 2: for each read version x model x repeat class x motif family, the per-sample estimates (with their standard
 ##   errors) are combined by random-effects meta-analysis (metafor::rma, REML):
 ##     overall   intercept-only: the effect pooled over samples, with tau2 (spread between samples) and I2
-##     terms     meta-regression on the model terms (binding_models.terms; default every term step 17 marks estimable):
+##     terms     meta-regression on the model terms (binding_models.terms; default every term step 18 marks estimable):
 ##               each term's change in the motif effect relative to the reference level, and the omnibus test QM
 ##   P-values are BH-adjusted within read version x model (overall) and within read version x model x term (terms).
 ## Level 3: ashr shrinkage of the overall effects (per read version x model) and of each term's effects (per read
 ##   version x model x term); ranked by the shrunk effect. No significance threshold is applied in the tables.
-## Outputs: tables/models_*.tsv and figures/mod01-mod05 (see report/figures.yaml).
+## Outputs: tables/table09*_models_*.tsv and figures/fig09a-fig09e (see report/figures.yaml).
 here <- dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE)))
 source(file.path(here, "utils.R")); source(file.path(here, "bin_io.R")); source(file.path(here, "models_lib.R"))
 cfg <- args_config(); s <- bm_settings(cfg)
@@ -20,11 +20,11 @@ msg("model terms: ", if (nrow(terms)) paste(terms$term, collapse = ", ") else "n
 
 rd_all <- function(pat) rbindlist(lapply(Sys.glob(file.path(L1, pat)), function(f) if (file.size(f) > 1) fread(f) else NULL), fill = TRUE)
 co <- rd_all("*.coef.tsv"); info <- rd_all("*.info.tsv"); va <- rd_all("*.valid.tsv")
-if (!nrow(co)) stop("no Level 1 results in ", L1, ": run step 18 (and its array job) first")
+if (!nrow(co)) stop("no Level 1 results in ", L1, ": run step 19 (and its array job) first")
 miss <- setdiff(dm$sample_id, unique(co$sample_id))
 if (length(miss)) msg("WARNING: no Level 1 results for ", paste(miss, collapse = ", "), "; they are left out of Levels 2-3")
 co <- co[sample_id %in% dm$sample_id]
-wt(co, cfg, "models_level1_coefficients"); wt(info, cfg, "models_level1_info")
+wt(co, cfg, "table09d_models_level1_coefficients"); wt(info, cfg, "table09e_models_level1_info")
 
 ## ---------------------------------------------------------------- Level 2
 D <- co[status == "estimated" & is.finite(estimate) & is.finite(se) & se > 0]
@@ -82,8 +82,8 @@ OV[, rank := frank(-shrunk, na.last = "keep", ties.method = "min"), by = .(arm, 
 if (nrow(TE)) TE <- rbindlist(lapply(split(TE, by = c("arm", "model", "term")), shrink))
 setorder(OV, arm, model, rank, na.last = TRUE)
 num4 <- function(x) { for (c in names(x)) if (is.double(x[[c]])) set(x, j = c, value = signif(x[[c]], 4)); x }
-wt(num4(copy(OV)), cfg, "models_motif_effects")
-if (nrow(TE)) wt(num4(copy(TE)), cfg, "models_condition_effects")
+wt(num4(copy(OV)), cfg, "table09f_models_motif_effects")
+if (nrow(TE)) wt(num4(copy(TE)), cfg, "table09g_models_condition_effects")
 
 ## before and after: pooled effect ignoring repeat class vs within repeat class
 BA <- dcast(OV[model %in% c("pooled_unadjusted", "pooled_adjusted")], arm + family_id ~ model,
@@ -92,23 +92,23 @@ if (nrow(BA)) {
   BA[, `:=`(difference = estimate_pooled_unadjusted - estimate_pooled_adjusted,
             share_explained_by_repeat_context = fifelse(abs(estimate_pooled_unadjusted) > 2 * se_pooled_unadjusted,   # only for a clear unadjusted effect
                                                         1 - estimate_pooled_adjusted / estimate_pooled_unadjusted, NA_real_))]
-  wt(num4(copy(BA)), cfg, "models_before_after")
+  wt(num4(copy(BA)), cfg, "table09h_models_before_after")
 }
 ## read versions: all reads vs unique reads, per class and family
 if (all(c("all", "uniq") %in% OV$arm)) {
   AG <- dcast(OV[model == "per_class"], class + family_id ~ arm, value.var = c("estimate", "se", "shrunk"))
   AG[, same_sign := sign(estimate_all) == sign(estimate_uniq)]
-  wt(num4(copy(AG)), cfg, "models_read_version_agreement")
+  wt(num4(copy(AG)), cfg, "table09k_models_read_version_agreement")
 }
 ## held-out arrays, summarised over samples
 if (nrow(va)) {
   va <- va[sample_id %in% dm$sample_id]
-  wt(num4(copy(va)), cfg, "models_validation_by_sample")
+  wt(num4(copy(va)), cfg, "table09j_models_validation_by_sample")
   VS <- va[, .(n_samples = .N, mean_delta_mse = mean(delta_mse, na.rm = TRUE), median_delta_mse = median(delta_mse, na.rm = TRUE),
                samples_improved = sum(delta_mse > 0, na.rm = TRUE), mean_mse_full = mean(mse_full, na.rm = TRUE)),
            by = .(arm, class, family_id)]
   VS[, mean_relative_delta := mean_delta_mse / mean_mse_full]
-  wt(num4(copy(VS)), cfg, "models_validation")
+  wt(num4(copy(VS)), cfg, "table09i_models_validation")
 }
 
 ## ---------------------------------------------------------------- figures
@@ -140,8 +140,8 @@ if (nrow(pc)) {
       theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid = element_blank(), legend.position = "right")
     w1 <- max(7, 3 + 0.22 * ncl + text_in(as.character(topf), 9)); h1 <- max(4, 1.8 + 0.18 * length(topf) + text_in(unique(pd$class), 9) * 0.7)
   }
-  save_plot(p1, cfg, "mod01_motif_effects", w1, h1)
-  fig_note(cfg, "mod01_motif_effects", sprintf("%d families with the largest shrunk effect in any class; %d samples.", length(topf), uniqueN(co$sample_id)))
+  save_plot(p1, cfg, "fig09a_motif_effects", w1, h1)
+  fig_note(cfg, "fig09a_motif_effects", sprintf("%d families with the largest shrunk effect in any class; %d samples.", length(topf), uniqueN(co$sample_id)))
 }
 if (exists("BA") && nrow(BA[arm == A1])) {
   bd <- BA[arm == A1 & is.finite(shrunk_pooled_unadjusted)]
@@ -153,8 +153,8 @@ if (exists("BA") && nrow(BA[arm == A1])) {
     geom_point(aes(x = shrunk_pooled_adjusted, colour = "Within repeat class"), size = 2) +
     scale_colour_manual(values = c("Repeat class ignored" = "#eb6834", "Within repeat class" = "#2a78d6"), name = NULL) +
     labs(x = "Effect on binding per unit motif term (shrunk)", y = NULL, title = "Motif effects before and after the repeat-class comparison") + theme_x(9)
-  save_plot(p2, cfg, "mod02_before_after", 7, max(4, 1.4 + 0.18 * nrow(bd)))
-  fig_note(cfg, "mod02_before_after", sprintf("%d families; pooled over repeat classes, %s reads.", nrow(bd), A1))
+  save_plot(p2, cfg, "fig09b_before_after", 7, max(4, 1.4 + 0.18 * nrow(bd)))
+  fig_note(cfg, "fig09b_before_after", sprintf("%d families; pooled over repeat classes, %s reads.", nrow(bd), A1))
 }
 if (nrow(TE) && nrow(te <- TE[arm == A1 & model == "pooled_adjusted" & is.finite(shrunk)])) {
   topf <- te[, .(m = max(abs(shrunk))), by = family_id][order(-m)][seq_len(min(30, .N)), family_id]
@@ -164,8 +164,8 @@ if (nrow(TE) && nrow(te <- TE[arm == A1 & model == "pooled_adjusted" & is.finite
     scale_fill_gradient2(low = "#2a78d6", mid = "#f7f7f7", high = "#e34948", limits = c(-lim, lim), name = "Change in\nmotif effect") +
     labs(x = NULL, y = NULL, title = "Condition effects on motif effects (pooled over repeat classes, within class)") + theme_x(9) +
     theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid = element_blank(), legend.position = "right")
-  save_plot(p3, cfg, "mod03_condition_effects", max(6, 3 + 0.6 * uniqueN(te$term)), max(4, 1.6 + 0.18 * length(topf)))
-  fig_note(cfg, "mod03_condition_effects", sprintf("%d terms x %d families (largest shrunk change).", uniqueN(te$term), length(topf)))
+  save_plot(p3, cfg, "fig09c_condition_effects", max(6, 3 + 0.6 * uniqueN(te$term)), max(4, 1.6 + 0.18 * length(topf)))
+  fig_note(cfg, "fig09c_condition_effects", sprintf("%d terms x %d families (largest shrunk change).", uniqueN(te$term), length(topf)))
 }
 if (exists("VS") && nrow(VS)) {
   vd <- VS[arm == A1]
@@ -173,16 +173,16 @@ if (exists("VS") && nrow(VS)) {
     scale_fill_gradient2(low = "#2a78d6", mid = "#f7f7f7", high = "#1baf7a", name = "Held-out MSE\nreduction\n(relative)") +
     labs(x = NULL, y = NULL, title = "Held-out arrays: prediction improvement from each motif family") + theme_x(9) +
     theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid = element_blank(), legend.position = "right")
-  save_plot(p4, cfg, "mod04_validation", max(5, 3 + 0.22 * uniqueN(vd$class) + text_in(unique(vd$family_id), 9)),
+  save_plot(p4, cfg, "fig09d_validation", max(5, 3 + 0.22 * uniqueN(vd$class) + text_in(unique(vd$family_id), 9)),
             max(4, 1.4 + 0.16 * uniqueN(vd$family_id) + 0.7 * text_in(unique(vd$class), 9)))
-  fig_note(cfg, "mod04_validation", sprintf("%d CenSat classes with at least %d arrays; mean over samples.", uniqueN(vd$class), s$validation_folds))
+  fig_note(cfg, "fig09d_validation", sprintf("%d CenSat classes with at least %d arrays; mean over samples.", uniqueN(vd$class), s$validation_folds))
 }
 if (exists("AG") && nrow(ag5 <- AG[is.finite(estimate_all) & is.finite(estimate_uniq)])) {
   p5 <- ggplot(ag5, aes(estimate_all, estimate_uniq)) +
     geom_hline(yintercept = 0, colour = "grey80") + geom_vline(xintercept = 0, colour = "grey80") +
     geom_abline(linetype = 2, colour = "grey50") + geom_point(alpha = 0.6, colour = "#2a78d6") + facet_wrap(~class, ncol = nc5 <- min(uniqueN(ag5$class), 6)) +
     labs(x = "Effect, all reads", y = "Effect, uniquely placed reads", title = "Motif effects: all reads vs unique reads") + theme_x(9)
-  save_plot(p5, cfg, "mod05_read_versions", max(6, 1 + 2 * nc5), max(4, 1 + 2 * ceiling(uniqueN(ag5$class) / nc5)))
-  fig_note(cfg, "mod05_read_versions", sprintf("%d family x class effects with both read versions.", nrow(AG[is.finite(estimate_all) & is.finite(estimate_uniq)])))
+  save_plot(p5, cfg, "fig09e_read_versions", max(6, 1 + 2 * nc5), max(4, 1 + 2 * ceiling(uniqueN(ag5$class) / nc5)))
+  fig_note(cfg, "fig09e_read_versions", sprintf("%d family x class effects with both read versions.", nrow(AG[is.finite(estimate_all) & is.finite(estimate_uniq)])))
 }
 msg(sprintf("Levels 2-3: %d family x class x model x read-version groups; %d condition-effect estimates", nrow(OV), if (nrow(TE)) TE[status == "estimated", .N] else 0L))

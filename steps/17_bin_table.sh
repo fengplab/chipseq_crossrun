@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 16: bin table for the binding models.
+# Step 17: bin table for the binding models.
 #   work/bins/w<size>/manifest.tsv, classes.tsv, arrays.tsv, <chrom>/{class,array_id,edge_dist,repeat_frac,mappability,gc,n_frac}.*
 #   work/bins/fimo/<family>.tsv.gz        genome-wide FIMO sites of each family representative (cached per motif + genome)
 #   work/bins/w<size>/sites.tsv.gz        family, chrom, bin, n (sites whose midpoint lies in the bin)
@@ -24,7 +24,7 @@ if [[ -z "$MAPPA" ]]; then
     for f in "$WORK"/qc/mappability_k*.bedgraph.gz; do if [[ -s "$f" ]]; then MAPPA="$f"; break; fi; done
 fi
 if [[ -z "$MAPPA" || ! -s "$MAPPA" ]]; then
-    log "ERROR: no per-base mappability track. Run step 14 with qc.write_mappability_track: true, or set bins.mappability_bedgraph"
+    log "ERROR: no per-base mappability track. Run step 15 with qc.write_mappability_track: true, or set bins.mappability_bedgraph"
     exit 1
 fi
 

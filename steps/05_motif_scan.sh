@@ -12,7 +12,7 @@
 #   work/motifs/reps_vs_repeat_consensus.tsv                     (if repeat_consensus_fasta given)
 #   work/scan/genome_sites.{by_censat,by_chrom,run_info}.tsv     genome-wide sites per family by CenSat class and
 #                                                                chromosome, in and outside peaks (motifs.genome_sites)
-#   work/bins/fimo/                                              the genome-wide FIMO scans (shared with step 16)
+#   work/bins/fimo/                                              the genome-wide FIMO scans (shared with step 17)
 source "$1"; source "$(dirname "$0")/../bin/lib.sh"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$WORK/scan" "$WORK/known/sea"
@@ -45,7 +45,7 @@ scan_sample() {
         printf "%s\n" "$SCAN_VERSION" > "$o.scan_version"
     fi
     # Wide-window spacing scan (motifs.spacing_flank set): a separate FIMO scan of wider windows, used ONLY for site
-    # spacing (Figure 3, *_wide columns of table02). Prevalence, sites, SEA and the models keep the standard windows.
+    # spacing (Figure 2c, *_wide columns of table02e). Prevalence, sites, SEA and the models keep the standard windows.
     if [[ -n "$SPACING_FLANK" ]]; then
         local w="$o.wide" b5="$WORK/peaks/$1.bed5"
         local wstamp="v=$SCAN_VERSION;flank=$SPACING_FLANK;spacing_max=$SPACING_MAX"
@@ -216,7 +216,7 @@ else
 fi
 
 # Genome-wide motif sites (motifs.genome_sites): every family representative is scanned over the whole genome with
-# FIMO (bin/genome_fimo.sh; cached per motif, genome and fimo_thresh, and reused by step 16), then counted by CenSat
+# FIMO (bin/genome_fimo.sh; cached per motif, genome and fimo_thresh, and reused by step 17), then counted by CenSat
 # class and by chromosome, in and outside the peaks of any sample (bin/genome_sites.py; site midpoints, BED rules).
 GS="$WORK/scan/genome_sites"
 if [[ -n "${GENOME_SITES:-}" ]]; then

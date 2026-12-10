@@ -1,29 +1,30 @@
 # Descriptions used by bin/build_report.py. Keys are figure file prefixes; a prefix may cover several
-# files (e.g. one per feature set or per time-course series), which become sub-figures a, b, c ...
+# files (e.g. one per feature set or per time-course series), which become sub-figures .1, .2, .3 ...
+# Figure ids are figNN<letter>: NN = report section, letter = order within the section (shown as Figure 3d).
 # Per-run details (how many items are shown and how they were chosen) come from figures/figure_notes.tsv.
 
 sections:
   - title: "Sample overview: peaks and read distribution"
-    figures: [pk01, pk02, pk03, pk04, pk05]
+    figures: [fig01a, fig01b, fig01c, fig01d, fig01e]
   - title: "Motif content (Q1)"
-    figures: [fig01, fig02, fig03, fig17, fig18, fig19]
+    figures: [fig02a, fig02b, fig02c, fig02d, fig02e, fig02f]
   - title: "Repeats, centromeres and satellites (Q2)"
-    figures: [fig04, fig05, fig06, fig07]
+    figures: [fig03a, fig03b, fig03c, fig03d]
   - title: "Similarity to known DNA-binding-protein motifs (Q3)"
-    figures: [fig08, fig09, fig20]
-  - title: "Recurrent regions and overlap between samples (Q4)"
-    figures: [fig10, fig11, fig12, fig13]
-  - title: "Relationships with sample metadata (Q5)"
-    figures: [fig16]
-  - title: "Quality control: mappability and fragment sizes"
-    figures: [qc01, qc02, qc04, qc05, qc06]
-  - title: "Binding models: motif effects on binding across the genome"
-    figures: [mod01, mod02, mod03, mod04, mod05, mod06, mod07]
+    figures: [fig04a, fig04b, fig04c]
   - title: "DNA physical properties of the motif sites"
-    figures: [fig21, fig22]
+    figures: [fig05a, fig05b]
+  - title: "Recurrent regions and overlap between samples (Q4)"
+    figures: [fig06a, fig06b, fig06c, fig06d]
+  - title: "Relationships with sample metadata (Q5)"
+    figures: [fig07a]
+  - title: "Quality control: mappability and fragment sizes"
+    figures: [fig08a, fig08b, fig08d, fig08e, fig08f]
+  - title: "Binding models: motif effects on binding across the genome"
+    figures: [fig09a, fig09b, fig09c, fig09d, fig09e, fig09f, fig09g]
 
 figures:
-  pk01:
+  fig01a:
     title: "Peaks per sample"
     meaning: >
       How many peaks each sample has and how much of the genome they cover. Large differences between samples
@@ -37,7 +38,7 @@ figures:
     abbreviations:
       Mb: "megabases (1,000,000 bp)"
 
-  pk02:
+  fig01b:
     title: "Peaks per chromosome"
     meaning: >
       Where each sample's peaks lie across chromosomes. The number in each tile is the peak count; the colour
@@ -47,34 +48,34 @@ figures:
       chromosome, or a sample whose peaks pile onto one chromosome, deserves a closer look.
     axes:
       - "x-axis: every chromosome of the genome, in genome order (including chromosomes without peaks)."
-      - "y-axis: samples, in the same order as Figure P1."
+      - "y-axis: samples, in the same order as Figure 1a."
       - "Number in each tile: number of peaks (blank = none)."
       - "Colour: log2(share of the sample's peaks on the chromosome / share of the genome the chromosome occupies); 0 (white) = as expected from length, +1 = twice as many, -1 = half; grey = no peaks."
     abbreviations:
       acrocentric: "chromosomes 13, 14, 15, 21 and 22, whose short arms carry rDNA and satellite arrays"
 
-  pk03:
+  fig01c:
     title: "Peak width"
     meaning: >
       The distribution of peak widths in each sample. Narrow-peak calls are typically a few hundred base pairs;
       broad-peak calls and peaks over satellite arrays can be many kilobases. A sample whose widths differ from
       others of its kind may have been called with different settings or have a different fragment size.
     axes:
-      - "y-axis: samples, in the same order as Figure P1."
+      - "y-axis: samples, in the same order as Figure 1a."
       - "x-axis: peak width in base pairs (log scale)."
       - "Violin: distribution of widths; box: median and interquartile range; text: median width and number of peaks."
       - "Fill colour: the grouping variable (config: upset_group_var)."
     abbreviations:
       bp: "base pairs"
 
-  pk04:
+  fig01d:
     title: "Fold enrichment of peaks"
     meaning: >
       The distribution of the peak caller's fold enrichment (ChIP signal over the control) in each sample: for
       MACS narrow peaks at the summit, for broad peaks over the region. Higher medians mean stronger peaks. Many
       peaks just above the dashed 2-fold line indicate a weak pull-down or a permissive threshold.
     axes:
-      - "y-axis: samples, in the same order as Figure P1."
+      - "y-axis: samples, in the same order as Figure 1a."
       - "x-axis: fold enrichment over control (column 7 of narrowPeak/broadPeak files), log2 scale."
       - "Violin: distribution; box: median and interquartile range; text: median and number of peaks with a value."
       - "Dashed line: 2-fold enrichment."
@@ -82,7 +83,7 @@ figures:
       FE: "fold enrichment"
       MACS: "Model-based Analysis of ChIP-seq (peak caller)"
 
-  pk05:
+  fig01e:
     title: "Reads on viral genomes and mitochondrial DNA"
     meaning: >
       How much of each library aligned to the viral genomes (HSV-1, KSHV, adenovirus) and to host contigs left out
@@ -98,7 +99,7 @@ figures:
       more deeply than the average host chromosome. The IP/control panel asks whether the cGAS pull-down enriches viral
       DNA beyond what is present in the input.
     axes:
-      - "A, rows: samples, in the same order as Figure P1; the strip on the left shows the grouping variable (config: upset_group_var). Columns: host nuclear genome, each excluded host contig and each viral genome, for the IP and control libraries. Colour (log scale) and number: % of the library's counted reads."
+      - "A, rows: samples, in the same order as Figure 1a; the strip on the left shows the grouping variable (config: upset_group_var). Columns: host nuclear genome, each excluded host contig and each viral genome, for the IP and control libraries. Colour (log scale) and number: % of the library's counted reads."
       - "B, x-axis (log scale): mean depth on the contig divided by mean depth on the host nuclear genome (1, dashed = same depth). Filled points: IP; open points: control. Colour: contig."
       - "C, x-axis: log2(share of IP reads on the contig / share of control reads); 0 = as in the control, +1 = twice the share."
       - "D: all IP libraries and all control libraries pooled (reads summed): share of reads (log scale) and relative coverage per contig."
@@ -110,7 +111,7 @@ figures:
       KSHV: "Kaposi's sarcoma-associated herpesvirus / HHV-8 (NC_009333.1, strain GK18)"
       ADV: "human adenovirus 5 (AC_000008.1)"
 
-  fig01:
+  fig02a:
     title: "Motif family prevalence across samples"
     meaning: >
       De novo motifs from every XSTREME run were clustered into cross-run motif families, and every sample's
@@ -126,7 +127,7 @@ figures:
       F###: "cross-run motif family identifier"
       IUPAC codes in consensus: "N = any base; R = A/G; Y = C/T; S = G/C; W = A/T; K = G/T; M = A/C"
 
-  fig02:
+  fig02b:
     title: "Repeat-likeness of motif families"
     meaning: >
       Distinguishes motifs that behave like transcription-factor sites (usually about one site per peak)
@@ -144,7 +145,23 @@ figures:
       IQR: "interquartile range"
       TF: "transcription factor"
 
-  fig17:
+  fig02c:
+    title: "Spacing between neighbouring motif sites"
+    meaning: >
+      For each motif family, the distance between adjacent same-strand sites inside the same window. Tandem
+      repeats produce sharp peaks at the repeat period (for example 5 bp for (ATTCC)n human satellite 2/3,
+      about 171 bp for alpha-satellite) and at multiples of it; isolated binding sites give a flat,
+      scattered distribution. No spacing can be longer than the window it is measured in: when
+      motifs.spacing_flank is set, spacing comes from a separate scan of wider windows around the peaks
+      (see the note below the figure), which can include unbound flanking DNA.
+    axes:
+      - "Panels: motif families (ID and consensus), up to the top 20 ranked by strength of periodicity."
+      - "x-axis: distance between the starts of adjacent same-strand sites (bp)."
+      - "y-axis: number of site pairs at that distance, summed over all samples (independent scale per panel)."
+    abbreviations:
+      bp: "base pairs"
+
+  fig02d:
     title: "Modules of motif families"
     meaning: >
       Families are never merged; modules group families that look like parts of one sequence. Each pair of families
@@ -160,7 +177,7 @@ figures:
       - "b: modules x modules: mean combined similarity between their members (diagonal: within the module, n = members); 'shared' = families belonging to both (secondary membership)."
     abbreviations: {}
 
-  fig18:
+  fig02e:
     title: "Inverted repeats (possible hairpins) in the peak windows"
     meaning: >
       An inverted repeat is a stretch of DNA followed, after a short loop, by its own reverse complement: such DNA
@@ -173,12 +190,12 @@ figures:
       by CenSat class.
     axes:
       - "Upper panel: one column per sample; lower panel: one column per CenSat class, all samples pooled (n = windows)."
-      - "Y: % of windows with at least one inverted repeat (stems made of simple repeats such as (AT)n excluded; they are counted separately in table02e)."
+      - "Y: % of windows with at least one inverted repeat (stems made of simple repeats such as (AT)n excluded; they are counted separately in table02k)."
       - "Colours: the peak windows, their dinucleotide shuffles and the genomic background windows (background shown per class only where it has >= 20 windows)."
       - "* : q < 0.05 for peaks vs their shuffles (exact McNemar test on the paired windows, BH across samples or classes)."
     abbreviations: {}
 
-  fig19:
+  fig02f:
     title: "Dfam repeat groups matched by each module's motifs"
     meaning: >
       Many motif families match hundreds of Dfam repeat consensus sequences at similar p-values, and long or
@@ -195,23 +212,7 @@ figures:
       - "* : q < motifs.dfam_terms.fdr (BH within the level); i : class implied by a significant class/family (elim)."
     abbreviations: {}
 
-  fig03:
-    title: "Spacing between neighbouring motif sites"
-    meaning: >
-      For each motif family, the distance between adjacent same-strand sites inside the same window. Tandem
-      repeats produce sharp peaks at the repeat period (for example 5 bp for (ATTCC)n human satellite 2/3,
-      about 171 bp for alpha-satellite) and at multiples of it; isolated binding sites give a flat,
-      scattered distribution. No spacing can be longer than the window it is measured in: when
-      motifs.spacing_flank is set, spacing comes from a separate scan of wider windows around the peaks
-      (see the note below the figure), which can include unbound flanking DNA.
-    axes:
-      - "Panels: motif families (ID and consensus), up to the top 20 ranked by strength of periodicity."
-      - "x-axis: distance between the starts of adjacent same-strand sites (bp)."
-      - "y-axis: number of site pairs at that distance, summed over all samples (independent scale per panel)."
-    abbreviations:
-      bp: "base pairs"
-
-  fig04:
+  fig03a:
     title: "Peak enrichment in repeat and satellite classes"
     meaning: >
       Whether peaks fall in each class of repeat more or less often than expected by chance. The expected
@@ -234,10 +235,10 @@ figures:
       CenSat: "T2T centromere and satellite annotation"
       RepeatMasker class/family: "e.g. SINE/Alu (short interspersed element, Alu family), LINE/L1 (long interspersed element, L1), LTR/ERV (long terminal repeat retrotransposon), Satellite/centr (centromeric satellite), Simple_repeat (microsatellite)"
 
-  fig05:
+  fig03b:
     title: "Share of peaks in centromeric and satellite classes"
     meaning: >
-      The fraction of each sample's peaks that fall in each CenSat class. Unlike Figure 4 this is not
+      The fraction of each sample's peaks that fall in each CenSat class. Unlike Figure 3a this is not
       corrected for how much of the genome each class occupies; it shows how much of each sample's peak set
       is centromeric or satellite DNA.
     axes:
@@ -248,7 +249,7 @@ figures:
       HOR: "higher-order repeat"
       HSat: "human satellite"
 
-  fig06:
+  fig03c:
     title: "Centromeric and satellite peaks by chromosome (all samples combined)"
     meaning: >
       Where on the genome the centromeric/satellite peaks are, summed over all samples. Shows whether the
@@ -262,7 +263,7 @@ figures:
       HOR: "higher-order repeat"
       HSat: "human satellite"
 
-  fig07:
+  fig03d:
     title: "Read-level signal in repeat and satellite classes (IP versus control)"
     meaning: >
       Peak callers often miss broad enrichment over repetitive DNA. This figure measures it directly from
@@ -278,7 +279,7 @@ figures:
       IP: "immunoprecipitation (ChIP sample)"
       IgG: "immunoglobulin G control"
 
-  fig08:
+  fig04a:
     title: "Known motifs enriched in peaks"
     meaning: >
       Every sample's peaks were tested for enrichment of every motif in the known-motif databases (for
@@ -298,7 +299,7 @@ figures:
       q: "BH-adjusted p-value"
       E-value: "expected number of matches this good by chance"
 
-  fig09:
+  fig04b:
     title: "Known-motif evidence by transcription-factor class"
     meaning: >
       Redundant motifs (for example many ETS-family factors share GGAA) are grouped by structural TF class,
@@ -314,7 +315,7 @@ figures:
       TF: "transcription factor"
       SEA: "Simple Enrichment Analysis"
 
-  fig20:
+  fig04c:
     title: "Terms of the transcription factors whose known motifs each module matches"
     meaning: >
       Each co-occupancy module's motif families are compared with known motifs (Tomtom). The TFs behind the matched
@@ -330,7 +331,7 @@ figures:
       TF: "transcription factor"
       GO: "Gene Ontology"
 
-  fig21:
+  fig05a:
     title: "DNA physical properties of motif sites vs GC-matched random positions"
     meaning: >
       For each motif family (and each co-occupancy module, pooling its members), the DNA around its genome-wide sites
@@ -346,7 +347,7 @@ figures:
       GC: "share of G and C bases"
       CpG o/e: "CpG dinucleotides observed / expected from C and G content"
 
-  fig22:
+  fig05b:
     title: "DNA physical properties of bound (in-peak) vs unbound motif sites"
     meaning: >
       Within each motif family, sites that lie in a peak are compared with sites of the same family outside peaks,
@@ -358,7 +359,7 @@ figures:
       - "y-axis: family or module."
       - "Colour: standardised difference (in-peak minus matched out-of-peak); * q below dna_physics.fdr."
 
-  fig10:
+  fig06a:
     title: "How many samples share each region"
     meaning: >
       All peaks from all samples were merged into regions. Most regions are found in one or a few samples;
@@ -368,7 +369,7 @@ figures:
       - "x-axis: number of samples with a peak in the merged region."
       - "y-axis (log scale): number of merged regions."
 
-  fig11:
+  fig06b:
     title: "Pairwise similarity of peak sets"
     meaning: >
       Jaccard similarity between every pair of samples' peak sets, clustered. Samples that group together
@@ -380,7 +381,7 @@ figures:
       - "Diagonal: left blank (self-comparison)."
       - "Colour bars above the columns: sample metadata."
 
-  fig12:
+  fig06c:
     title: "Regions shared between groups of samples"
     meaning: >
       An UpSet plot: an alternative to a Venn diagram that stays readable for many groups. Samples are
@@ -393,7 +394,7 @@ figures:
     abbreviations:
       UpSet: "set-intersection plot"
 
-  fig13:
+  fig06d:
     title: "Genome-wide recurrence hotspots"
     meaning: >
       The genome is divided into fixed-size bins, and each bin is scored by how many samples have a peak in
@@ -408,7 +409,7 @@ figures:
       Mb: "megabases"
       kb: "kilobases"
 
-  fig16:
+  fig07a:
     title: "Samples in combined feature space, with sample clusters"
     meaning: >
       A principal component analysis of all sample features together (scaled). Samples close together have
@@ -429,7 +430,7 @@ figures:
       Cramer's V: "association between two categorical variables (0 = none, 1 = identical grouping)"
       PERMANOVA: "permutational multivariate analysis of variance"
 
-  qc01:
+  fig08a:
     title: "Peak mappability versus peak score"
     meaning: >
       Per-base mappability measures how reliably fragments can be placed at a base: it is the fraction of the
@@ -438,7 +439,7 @@ figures:
       ambiguously. This figure asks whether peak strength depends on how mappable the peak region is, separately
       for each centromeric/satellite (CenSat) class and for peaks outside CenSat. A rising line means weak peaks
       sit in poorly mappable DNA, suggesting peak calling there is limited by mappability. Per-class slopes and
-      q-values are in qc01c_mappability_score_by_censat.
+      q-values are in table08c_mappability_score_by_censat.
     axes:
       - "Panels: CenSat class of the peak (by its midpoint), up to 12 classes with the most peaks, including 'Outside CenSat regions'."
       - "x-axis: peak score on a log2 scale (score type given in the axis label; set by qc.peak_score)."
@@ -450,7 +451,7 @@ figures:
       k-mer: "sequence of length k"
       CenSat: "T2T centromere and satellite annotation"
 
-  qc02:
+  fig08b:
     title: "Peak mappability by CenSat class"
     meaning: >
       The distribution of peak mappability for each CenSat class (all samples combined), shown as violins.
@@ -458,7 +459,7 @@ figures:
       typical for that kind of DNA regardless of peaks. Peaks whose distribution (and black median dot) sits
       above the red line come preferentially from the more mappable parts of the class, as expected when
       reads in the repetitive parts are discarded; peaks at or below it are being called in the poorly mappable
-      sequence itself, where alignment artifacts are more likely. The model table (qc01_peak_mappability_models)
+      sequence itself, where alignment artifacts are more likely. The model table (table08a_peak_mappability_models)
       gives each class's difference from peaks outside CenSat, adjusted for sample and peak score.
     axes:
       - "x-axis: CenSat class (ordered by number of peaks), including 'Outside CenSat regions'."
@@ -468,7 +469,7 @@ figures:
       - "Red line: median per-base mappability of all bases of the class genome-wide."
       - "n = number of peaks in the class."
 
-  qc03:
+  fig08c:
     title: "Insert-size distributions by CenSat class, IP versus control"
     meaning: >
       One figure per IP sample. For each CenSat class, the distribution of fragment lengths (insert sizes) of
@@ -485,7 +486,7 @@ figures:
       IP: "immunoprecipitation (ChIP sample)"
       Insert size: "length of the sequenced DNA fragment (outer distance between paired reads)"
 
-  qc04:
+  fig08d:
     title: "Median insert-size shift between IP and control"
     meaning: >
       For each IP sample and CenSat class, the median IP fragment length minus the median fragment length of its
@@ -498,7 +499,7 @@ figures:
       - "y-axis: CenSat classes (and outside CenSat), ordered by number of IP fragments."
       - "Colour and number: median IP insert size minus median control insert size (bp); blank where either library has fewer than 50 fragments."
 
-  qc05:
+  fig08e:
     title: "Strand balance and read stacking in peaks"
     meaning: >
       Tests whether peaks in repeats look like real ChIP enrichment. A genuine peak is built from many
@@ -506,7 +507,7 @@ figures:
       different positions. Alignment artifacts in repeats tend to be strand-biased and stacked on a few start
       positions, where the few unique k-mers in an array let reads be placed. Each CenSat class is compared with
       peaks outside CenSat; tests and the share of peaks with significant strand bias are in
-      qc05_peak_strand_stacking_by_censat. Only read 1 of each fragment is counted, so each fragment counts once.
+      table08g_peak_strand_stacking_by_censat. Only read 1 of each fragment is counted, so each fragment counts once.
     axes:
       - "x-axis: CenSat class (ordered by number of peaks), with the number of peaks shown; 'Outside CenSat regions' is the reference."
       - "Top panel, y-axis: strand imbalance, |share of reads on the forward strand - 0.5| x 2 (0 = balanced, 1 = all on one strand)."
@@ -514,7 +515,7 @@ figures:
       - "Bottom panel, y-axis: share of the peak's reads that start at its single most-used position."
       - "Violins: distribution over peaks (all IP samples); black dot: median. Only peaks with at least qc.shape_min_reads reads are included."
 
-  qc06:
+  fig08f:
     title: "Position of peak summits within CenSat arrays"
     meaning: >
       Mapping artifacts gather at the boundaries between unique and repetitive sequence, where reads that are
@@ -533,7 +534,7 @@ figures:
       KS: "Kolmogorov-Smirnov test comparing two distributions"
       ECDF: "empirical cumulative distribution function"
 
-  mod01:
+  fig09a:
     title: "Motif effects within repeat classes"
     meaning: >
       Binding is log2(IP / input) in every bin of the genome. Within each sample, binding was regressed on the motif
@@ -545,7 +546,8 @@ figures:
       - "Up to 6 repeat classes: one panel per class with a per-class fit (CenSat class, RepeatMasker class, or none); x-axis: shrunk effect on binding per unit of the motif term (binding_models.count_transform), with its 95% interval."
       - "More than 6 classes: a heatmap with one column per class; colour = shrunk effect (red positive, blue negative); a dot marks a local false sign rate below 0.05."
       - "Rows: motif families with the largest shrunk effect in any class."
-  mod02:
+
+  fig09b:
     title: "Motif effects before and after the repeat-class comparison"
     meaning: >
       The same regression pooled over repeat classes, once ignoring repeat class (orange) and once comparing bins only
@@ -555,17 +557,19 @@ figures:
     axes:
       - "y-axis: motif families with the largest effect when repeat class is ignored."
       - "x-axis: shrunk effect on binding per unit of the motif term; the line joins the two estimates."
-  mod03:
+
+  fig09c:
     title: "Condition effects on motif effects"
     meaning: >
       Level 2 meta-regression of the per-sample motif effects on the model terms (binding_models.terms; by default every
       condition level the design check marks estimable). Each tile is the change in the motif effect in samples with that
       level, relative to the reference level, after shrinkage. Condition effects rest on the number of samples, not bins.
     axes:
-      - "x-axis: model terms (covariate__level, relative to the reference level in tables/design_estimability.tsv)."
+      - "x-axis: model terms (covariate__level, relative to the reference level in tables/table09b_design_estimability.tsv)."
       - "y-axis: motif families with the largest shrunk change."
       - "Colour: shrunk change in the motif effect (red = stronger with that level, blue = weaker)."
-  mod04:
+
+  fig09d:
     title: "Held-out satellite arrays"
     meaning: >
       In each CenSat class with enough arrays, arrays were split into folds; the per-class model fitted on the other
@@ -577,7 +581,8 @@ figures:
       - "Colour: mean over samples of (MSE without the family - MSE with it) / MSE with all families."
     abbreviations:
       MSE: "mean squared error of predicted binding"
-  mod05:
+
+  fig09e:
     title: "Motif effects: all reads vs uniquely placed reads"
     meaning: >
       Overall motif effects estimated from all reads and from uniquely placed reads only. Effects that agree do not depend
@@ -586,7 +591,8 @@ figures:
     axes:
       - "Panels: repeat classes."
       - "x-axis: overall effect from all reads; y-axis: from uniquely placed reads. Dashed line: equal effects."
-  mod06:
+
+  fig09f:
     title: "Similarity of genome-wide binding between samples"
     meaning: >
       Pearson correlation of bin-level binding between every pair of samples, divided by the geometric mean of the two
@@ -594,14 +600,14 @@ figures:
       all other bins. A scaled similarity near 1 means two samples agree as well as each agrees with itself.
     axes:
       - "Rows and columns: samples. Colour: scaled similarity. Colour bars: sample metadata."
-  mod07:
+
+  fig09g:
     title: "Similarity of binding explained by each condition"
     meaning: >
       Share of the between-sample variation in binding (distance = 1 - scaled similarity) that lies between the levels of
       each covariate, from one-way permutation tests; the marginal PERMANOVA of the model terms is in
-      tables/models_similarity_permanova.tsv.
+      tables/table09n_models_similarity_permanova.tsv.
     axes:
       - "x-axis: covariates. y-axis: one-way R2. Colours: CenSat bins and other bins."
     abbreviations:
       PERMANOVA: "permutational analysis of variance on a distance matrix"
-

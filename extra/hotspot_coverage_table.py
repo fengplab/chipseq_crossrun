@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Supplemental table: hotspot bins with read coverage, from a finished chipseq_crossrun output folder.
 
-Run after run_all.sh has finished (it needs step 08's bins and R/40_regions.R's table05c). Nothing in the
+Run after run_all.sh has finished (it needs step 08's bins and R/40_regions.R's table06d). Nothing in the
 crossrun is changed; the table is written next to the others.
 
-For each hotspot bin (by default exactly the rows of tables/table05c_hotspot_bins.tsv) it adds:
+For each hotspot bin (by default exactly the rows of tables/table06d_hotspot_bins.tsv) it adds:
   mean_cov_ip         mean, over the IP libraries, of each library's mean per-base read depth in the bin,
                       per million counted reads (--norm cpm, default) or raw (--norm raw)
   mean_cov_input      the same for inputs: each IP's own input BAM (control_bam), so an input shared by several
@@ -22,11 +22,11 @@ where they overlap. The per-million denominator counts the same records once eac
 uniquely in -k mode (bins.unique_mapq).
 
 Usage (cluster, from the bundle directory, crossrun environment active; extra/hotspot_coverage_table.sbatch):
-  python3 extra/hotspot_coverage_table.py --crossrun <outdir> [--bins table05c|all] [--min-samples N]
+  python3 extra/hotspot_coverage_table.py --crossrun <outdir> [--bins table06d|all] [--min-samples N]
         [--norm cpm|raw] [--pseudocount 0.01] [--min-mapq 0] [--max-from ip|all] [--threads 8] [--out PREFIX]
 
 Writes (PREFIX default <outdir>/tables/supplemental_hotspot_bins):
-  PREFIX.tsv                one row per bin: table05c's columns + the coverage columns
+  PREFIX.tsv                one row per bin: table06d's columns + the coverage columns
   PREFIX.per_library.tsv    one row per bin x library: raw mean depth, normalised mean depth, max depth
   PREFIX.columns.tsv        what every column of PREFIX.tsv means (data dictionary for the supplement)
   PREFIX.run_info.tsv       settings, samtools version, counted reads per library
@@ -66,15 +66,15 @@ def run(cmd):
 
 # ------------------------------------------------------------------------------------------------ inputs
 def load_bins(cr, mode, min_samples):
-    if mode == "table05c":
-        f = os.path.join(cr, "tables", "table05c_hotspot_bins.tsv")
+    if mode == "table06d":
+        f = os.path.join(cr, "tables", "table06d_hotspot_bins.tsv")
         if not os.path.exists(f):
-            die(f"{f} not found: run the crossrun through step 12 (R/40_regions.R) first")
+            die(f"{f} not found: run the crossrun through step 13 (R/40_regions.R) first")
         rows = read_tsv(f)
         for k in ("chrom", "start", "end", "n_samples", "total_peaks"):
             if rows and k not in rows[0]:
                 die(f"{f} has no column {k}")
-        log(f"bins: {len(rows)} rows of table05c_hotspot_bins (same rows and order as the main table)")
+        log(f"bins: {len(rows)} rows of table06d_hotspot_bins (same rows and order as the main table)")
     else:
         f = os.path.join(cr, "work", "regions", "bins.tsv")
         if not os.path.exists(f):
@@ -88,7 +88,7 @@ def load_bins(cr, mode, min_samples):
                 for (c, s, e), v in agg.items()]
         n_all = len(rows)
         rows = [r for r in rows if r["n_samples"] >= min_samples]
-        # same order as table05c: most samples, then most peaks; ties by position
+        # same order as table06d: most samples, then most peaks; ties by position
         rows.sort(key=lambda r: (-r["n_samples"], -r["total_peaks"], r["chrom"], r["start"]))
         log(f"bins: {n_all} bins with a peak in work/regions/bins.tsv -> {len(rows)} with peaks in >= {min_samples} sample(s)")
     if not rows:
@@ -240,8 +240,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--crossrun", required=True)
     ap.add_argument("--out")
-    ap.add_argument("--bins", choices=["table05c", "all"], default="table05c",
-                    help="table05c = the main table's rows (default); all = every bin with a peak, see --min-samples")
+    ap.add_argument("--bins", choices=["table06d", "all"], default="table06d",
+                    help="table06d = the main table's rows (default); all = every bin with a peak, see --min-samples")
     ap.add_argument("--min-samples", type=int, default=1, help="--bins all only: bins with peaks in at least N samples")
     ap.add_argument("--norm", choices=["cpm", "raw"], default="cpm")
     ap.add_argument("--pseudocount", type=float, default=0.01)
@@ -351,7 +351,7 @@ def main():
     with open(out + ".columns.tsv", "w") as fh:
         fh.write("column\tdescription\n")
         for c in cols:
-            fh.write(f"{c}\t{desc.get(c, 'From table05c_hotspot_bins')}\n")
+            fh.write(f"{c}\t{desc.get(c, 'From table06d_hotspot_bins')}\n")
     log(f"wrote {out}.columns.tsv")
     with open(out + ".run_info.tsv", "w") as fh:
         fh.write("key\tvalue\n")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DNA physical properties, step 1 of 3 (steps/23_dna_physics.sh): the site sets of one motif family and their sequences.
+"""DNA physical properties, step 1 of 3 (steps/12_dna_physics.sh): the site sets of one motif family and their sequences.
 
 Sets (each site placed at its midpoint, mid = (start0 + end) // 2, 0-based; FIMO start/stop are 1-based closed and
 are stored 0-based half-open [start - 1, stop)):

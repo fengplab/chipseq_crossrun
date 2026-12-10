@@ -145,7 +145,7 @@ getfasta_canonical() {
         | awk '/^>/ { sub(/::.*$/, "") } { print }' > "$out"
 }
 
-# Version of the scanned-sequence format; stored next to outputs of steps 03, 05 and 16 so that a bundle update that
+# Version of the scanned-sequence format; stored next to outputs of steps 03, 05 and 17 so that a bundle update that
 # changes how sequences are named or scanned reruns them instead of reusing stale results.
 SCAN_VERSION=2
 

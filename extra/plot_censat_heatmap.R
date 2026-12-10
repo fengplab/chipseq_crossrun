@@ -1,11 +1,11 @@
 ## Heatmap of motif sites by CenSat class, one row per family (by family number), one column per class.
 ## Usage: Rscript extra/plot_censat_heatmap.R <table> [out.png]
-##   <table>: tables/table02i_genome_sites_by_censat.tsv (genome-wide sites), or the in-peak table made from
+##   <table>: tables/table02f_genome_sites_by_censat.tsv (genome-wide sites), or the in-peak table made from
 ##            work/scan/*.site_labels.tsv (columns family_id, label, n_sites, total_sites, pct_of_family_sites)
 library(data.table); library(ggplot2)
 a <- commandArgs(TRUE); f <- a[1]; out <- if (length(a) > 1) a[2] else "sites_by_family_censat_heatmap.png"
 x0 <- fread(f); x <- copy(x0)
-genome <- "class_bp" %in% names(x0)          # tables/table02i_genome_sites_by_censat.tsv (genome-wide sites)
+genome <- "class_bp" %in% names(x0)          # tables/table02f_genome_sites_by_censat.tsv (genome-wide sites)
 for (c in c("family_id", "label", "n_sites", "total_sites", "pct_of_family_sites"))
   if (!c %in% names(x)) stop(f, " lacks column ", c)
 # fill every family x class pair (a class with no sites of a family is 0%, not missing)

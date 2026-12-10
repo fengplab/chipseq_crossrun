@@ -19,12 +19,12 @@ Columns (blank = not found or not applicable; peak columns are blank for inputs)
     filtering, *.mLb.mkD*), pct_duplicates (Picard MarkDuplicates PERCENT_DUPLICATION x 100), reads_after_filtering
     (samtools flagstat of the filtered BAM, *.mLb.clN*), fingerprint_elbow_point and fingerprint_js_distance
     (deepTools plotFingerprint quality metrics)
-  Composition (crossrun table00c: shares of all reads)
+  Composition (crossrun table01c: shares of all reads)
     pct_chrM, pct_viral, pct_unaligned
-  Peaks (crossrun table00 and qc01b; IP only)
+  Peaks (crossrun table01a and table08b; IP only)
     n_peaks, median_peak_width, median_fold_enrichment, pct_peaks_q_below_0.01, pct_peaks_in_censat,
     median_peak_mappability
-  Fragments (crossrun qc03)
+  Fragments (crossrun fig08c)
     median_insert_outside_censat
 
 The pipeline file names follow the nf-core/chipseq layout under each sample's results_dir and are found by pattern
@@ -79,16 +79,16 @@ COLS = OrderedDict([
     ("reads_after_filtering", "Mapped reads in the filtered BAM used for peak calling (samtools flagstat)"),
     ("fingerprint_elbow_point", "deepTools plotFingerprint elbow point (lower = more enrichment)"),
     ("fingerprint_js_distance", "deepTools plotFingerprint Jensen-Shannon distance (blank if not computed)"),
-    ("pct_chrM", "% of all reads on chrM (crossrun table00c)"),
-    ("pct_viral", "% of all reads on viral genomes (crossrun table00c)"),
-    ("pct_unaligned", "% of all reads unaligned (crossrun table00c)"),
-    ("n_peaks", "Number of peaks (crossrun table00)"),
-    ("median_peak_width", "Median peak width, bp (crossrun table00)"),
-    ("median_fold_enrichment", "Median MACS fold enrichment of peaks (crossrun table00)"),
-    ("pct_peaks_q_below_0.01", "% of peaks with q < 0.01 (crossrun table00)"),
-    ("pct_peaks_in_censat", "% of peaks in CenSat arrays (crossrun qc01b)"),
-    ("median_peak_mappability", "Median k-mer mappability of peaks (crossrun qc01b)"),
-    ("median_insert_outside_censat", "Median fragment length outside CenSat arrays, bp (crossrun qc03)"),
+    ("pct_chrM", "% of all reads on chrM (crossrun table01c)"),
+    ("pct_viral", "% of all reads on viral genomes (crossrun table01c)"),
+    ("pct_unaligned", "% of all reads unaligned (crossrun table01c)"),
+    ("n_peaks", "Number of peaks (crossrun table01a)"),
+    ("median_peak_width", "Median peak width, bp (crossrun table01a)"),
+    ("median_fold_enrichment", "Median MACS fold enrichment of peaks (crossrun table01a)"),
+    ("pct_peaks_q_below_0.01", "% of peaks with q < 0.01 (crossrun table01a)"),
+    ("pct_peaks_in_censat", "% of peaks in CenSat arrays (crossrun table08b)"),
+    ("median_peak_mappability", "Median k-mer mappability of peaks (crossrun table08b)"),
+    ("median_insert_outside_censat", "Median fragment length outside CenSat arrays, bp (crossrun fig08c)"),
 ])
 
 def read_tsv(f):
@@ -267,8 +267,8 @@ def main():
         f = os.path.join(T, n + ".tsv")
         if os.path.exists(f): return read_tsv(f), f
         say(f"note: {f} not found; its columns stay blank"); return [], None
-    t00, f00 = tab("table00_peak_summary"); t00c, f00c = tab("table00c_contig_reads")
-    q01b, fq01b = tab("qc01b_peak_mappability_by_sample"); q03, fq03 = tab("qc03_insert_size_stats")
+    t00, f00 = tab("table01a_peak_summary"); t00c, f00c = tab("table01c_contig_reads")
+    q01b, fq01b = tab("table08b_peak_mappability_by_sample"); q03, fq03 = tab("table08f_insert_size_stats")
 
     rows, sources, missing = [], [], []
     al_of = lambda s: S[s].get("aligner_resolved") or "bowtie2"

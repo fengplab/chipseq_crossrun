@@ -1,4 +1,4 @@
-## Drift check (step 16): is the bin size chosen by the tuning run still within tolerance for this batch?
+## Drift check (step 17): is the bin size chosen by the tuning run still within tolerance for this batch?
 ## Recomputes signal retained (split-half covariance of binding) at the tuning floor and at the chosen size on the drift
 ## chromosome, for every IP/control pair, and compares R(chosen) / R(floor) with the tuning tolerance.
 ## Args: config.yaml  <drift bins dir at the base size>  <libraries.tsv of the main bin table>  <tuning record>  <chosen size>

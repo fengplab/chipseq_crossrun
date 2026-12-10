@@ -1,4 +1,4 @@
-## Pie charts of reads and peaks per contig (step 19; written to <outdir>/extra/pies/, not part of the report).
+## Pie charts of reads and peaks per contig (step 22; written to <outdir>/extra/pies/, not part of the report).
 ##   per sample:  coverage_<sample>_{with_viruses,host}_{ring,noring}.png   reads per contig, IP and control side by side
 ##                peaks_<sample>_{ring,noring}.png                          peaks per host chromosome
 ##   pooled:      pooled_coverage_rpkm_{with_viruses,host}.png               all samples' reads pooled, as RPKM shares (no ring)

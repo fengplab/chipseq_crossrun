@@ -1,11 +1,11 @@
 ## Peak overview: number of peaks per sample and per chromosome, peak width and fold enrichment.
 ## Inputs (step 01): work/peaks/<sample>.info.tsv, work/peaks/peak_stats.tsv, work/annot/genome.sizes
-## Tables:  table00_peak_summary, table00b_peaks_by_chromosome
-## Figures: pk01_peaks_per_sample, pk02_peaks_by_chromosome, pk03_peak_width, pk04_fold_enrichment
+## Tables:  table01a_peak_summary, table01b_peaks_by_chromosome
+## Figures: fig01a_peaks_per_sample, fig01b_peaks_by_chromosome, fig01c_peak_width, fig01d_fold_enrichment
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
 suppressPackageStartupMessages(library(patchwork))
 cfg <- args_config()
-clear_figures(cfg, "^pk0[0-9]_")
+clear_figures(cfg, "^fig01[a-d]_")
 
 S <- samples_dt(cfg)
 G <- rd(file.path(cfg$work, "annot", "genome.sizes"), header = FALSE, col.names = c("chrom", "length"))
@@ -31,7 +31,7 @@ genome_bp <- sum(G$length)
 chrom_levels <- local({ b <- sub("^chr", "", G$chrom); n <- suppressWarnings(as.numeric(b))   # genome order: 1-22, X, Y, M, others
   G$chrom[order(ifelse(!is.na(n), n, ifelse(b == "X", 100, ifelse(b == "Y", 101, ifelse(b %in% c("M", "MT"), 102, 200)))), G$chrom)] })
 
-## ---------------- table00: per-sample summary ----------------
+## ---------------- table01a: per-sample summary ----------------
 q6 <- function(x, pre) {
   x <- x[!is.na(x)]
   v <- if (length(x)) c(min(x), quantile(x, c(0.25, 0.5), names = FALSE), mean(x), quantile(x, 0.75, names = FALSE), max(x)) else rep(NA_real_, 6)
@@ -54,9 +54,9 @@ front <- setdiff(names(summ), c("pct_genome_covered", "top_chrom", "pct_top_chro
 i <- match("bp_covered", front)
 setcolorder(summ, c(front[seq_len(i)], "pct_genome_covered", front[-seq_len(i)], "top_chrom", "pct_top_chrom"))
 summ <- summ[match(s_levels, sample_id)]
-wt(summ, cfg, "table00_peak_summary")
+wt(summ, cfg, "table01a_peak_summary")
 
-## ---------------- table00b: peaks per chromosome ----------------
+## ---------------- table01b: peaks per chromosome ----------------
 cnt <- P[, .(n_peaks = .N), by = .(sample_id, chrom)]
 grid <- CJ(sample_id = S$sample_id, chrom = G$chrom)
 pc <- merge(grid, cnt, by = c("sample_id", "chrom"), all.x = TRUE)
@@ -75,7 +75,7 @@ out_pc <- copy(pc)[, `:=`(chrom = as.character(chrom), sample_id = as.character(
                           log2_density_ratio = signif(log2_density_ratio, 4))]
 setcolorder(out_pc, c("sample_id", "chrom", "length", "n_peaks", "pct_of_sample_peaks", "peaks_per_mb", "log2_density_ratio"))
 setnames(out_pc, "length", "chrom_length")
-wt(out_pc, cfg, "table00b_peaks_by_chromosome")
+wt(out_pc, cfg, "table01b_peaks_by_chromosome")
 
 ## ---------------- figures ----------------
 ns <- length(s_levels)
@@ -83,7 +83,7 @@ lab_s <- function(x) short_id(x)
 fill_scale <- if (!is.null(grp)) list(scale_fill_brewer(palette = "Set2", name = gv)) else list()
 fill_aes <- if (!is.null(grp)) aes(fill = group) else aes()
 
-## pk01: peaks per sample (count and base pairs covered)
+## fig01a: peaks per sample (count and base pairs covered)
 d1 <- summ[, .(sample_id = factor(sample_id, rev(s_levels)), n_peaks, mb = bp_covered / 1e6,
                group = if (!is.null(grp)) grp[sample_id] else NA_character_)]
 bar <- function(y, xl, fmt) {
@@ -96,11 +96,11 @@ bar <- function(y, xl, fmt) {
 p1 <- bar("n_peaks", "Number of peaks", function(v) format(v, big.mark = ",")) +
   bar("mb", "Genome covered by peaks (Mb)", function(v) sprintf("%.2f", v)) + theme(axis.text.y = element_blank()) +
   plot_layout(guides = "collect") & theme(legend.position = "bottom")
-save_plot(p1, cfg, "pk01_peaks_per_sample", 11, 1.6 + 0.28 * ns)
-fig_note(cfg, "pk01_peaks_per_sample", sprintf("%d samples; %s peaks in total (median %s per sample).", ns,
+save_plot(p1, cfg, "fig01a_peaks_per_sample", 11, 1.6 + 0.28 * ns)
+fig_note(cfg, "fig01a_peaks_per_sample", sprintf("%d samples; %s peaks in total (median %s per sample).", ns,
          format(sum(summ$n_peaks), big.mark = ","), format(median(summ$n_peaks), big.mark = ",")))
 
-## pk02: peaks per chromosome (count in tile, colour = density relative to chromosome length)
+## fig01b: peaks per chromosome (count in tile, colour = density relative to chromosome length)
 lim <- max(2, ceiling(max(abs(pc$log2_density_ratio), na.rm = TRUE) * 2) / 2)
 lim <- min(lim, 6)
 p2 <- ggplot(pc, aes(chrom, sample_id)) +
@@ -113,9 +113,9 @@ p2 <- ggplot(pc, aes(chrom, sample_id)) +
         legend.position = "right")
 if (length(chrom_levels) * ns <= 1500)
   p2 <- p2 + geom_text(aes(label = ifelse(n_peaks > 0, n_peaks, "")), size = if (ns > 30) 1.8 else 2.3)
-save_plot(p2, cfg, "pk02_peaks_by_chromosome", max(9, 3 + 0.36 * length(chrom_levels)), 1.6 + 0.3 * ns)
+save_plot(p2, cfg, "fig01b_peaks_by_chromosome", max(9, 3 + 0.36 * length(chrom_levels)), 1.6 + 0.3 * ns)
 zero <- pc[, .(z = sum(n_peaks == 0)), by = chrom][z == ns, as.character(chrom)]
-fig_note(cfg, "pk02_peaks_by_chromosome", sprintf("All %d chromosomes of the genome are shown.%s", length(chrom_levels),
+fig_note(cfg, "fig01b_peaks_by_chromosome", sprintf("All %d chromosomes of the genome are shown.%s", length(chrom_levels),
          if (length(zero)) sprintf(" No sample has peaks on: %s.", paste(zero, collapse = ", ")) else ""))
 
 ## shared layout for the two distribution figures: distribution panel + a text column with the median and n
@@ -142,18 +142,18 @@ dist_plot <- function(d, col, xl, log_base, ref = NULL) {
   p + txt + plot_layout(widths = c(5, 1.1), guides = "collect") & theme(legend.position = "bottom")
 }
 p3 <- dist_plot(P, "width", "Peak width (bp, log scale)", 10)
-save_plot(p3, cfg, "pk03_peak_width", 10, 1.8 + 0.3 * ns)
-fig_note(cfg, "pk03_peak_width", sprintf("Median peak width over all samples: %s bp; range of sample medians %s-%s bp.",
+save_plot(p3, cfg, "fig01c_peak_width", 10, 1.8 + 0.3 * ns)
+fig_note(cfg, "fig01c_peak_width", sprintf("Median peak width over all samples: %s bp; range of sample medians %s-%s bp.",
          format(median(P$width), big.mark = ","), format(min(summ$width_median, na.rm = TRUE), big.mark = ","),
          format(max(summ$width_median, na.rm = TRUE), big.mark = ",")))
 
 if (any(!is.na(P$signal_value))) {
   p4 <- dist_plot(P, "signal_value", "Fold enrichment over control (log2 scale)", 2, ref = 2)
-  save_plot(p4, cfg, "pk04_fold_enrichment", 10, 1.8 + 0.3 * ns)
+  save_plot(p4, cfg, "fig01d_fold_enrichment", 10, 1.8 + 0.3 * ns)
   nofe <- summ[is.na(fold_enrichment_median), sample_id]
-  fig_note(cfg, "pk04_fold_enrichment", paste0("Dashed line: 2-fold enrichment.",
+  fig_note(cfg, "fig01d_fold_enrichment", paste0("Dashed line: 2-fold enrichment.",
            if (length(nofe)) sprintf(" No fold enrichment in the peak file of: %s.", paste(nofe, collapse = ", ")) else ""))
 } else {
-  fig_note(cfg, "pk04_fold_enrichment__summary", "Not shown: no peak file has a fold-enrichment column (column 7 of narrowPeak/broadPeak).")
+  fig_note(cfg, "fig01d_fold_enrichment__summary", "Not shown: no peak file has a fold-enrichment column (column 7 of narrowPeak/broadPeak).")
 }
 msg("peak overview done")

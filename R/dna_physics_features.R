@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-## DNA physical properties, step 2 of 3 (steps/23_dna_physics.sh): features of every site of one family's site sets
+## DNA physical properties, step 2 of 3 (steps/12_dna_physics.sh): features of every site of one family's site sets
 ## (bin/dna_physics_sites.py output). Features and their definitions: R/dna_physics_lib.R.
 ## Usage: Rscript R/dna_physics_features.R PREFIX NUCLEOSOME(true|false) NUC_MAX_PER_SET SEED
 ##   core_*    DNAshapeR on the motif site (PREFIX.core.fa)

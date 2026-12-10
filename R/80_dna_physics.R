@@ -1,22 +1,22 @@
 #!/usr/bin/env Rscript
-## DNA physical properties (step 23): tables and figures from work/dna_physics/tests.tsv (bin/dna_physics_test.py)
+## DNA physical properties (step 12): tables and figures from work/dna_physics/tests.tsv (bin/dna_physics_test.py)
 ## and the per-family run_info files (bin/dna_physics_sites.py).
-## Tables:  table08_dna_physics_background (target vs GC-matched random positions),
-##          table08b_dna_physics_bound (in-peak vs matched out-of-peak sites), table08c_dna_physics_sets
-## Figures: fig21_dna_physics_background, fig22_dna_physics_bound
+## Tables:  table05a_dna_physics_background (target vs GC-matched random positions),
+##          table05b_dna_physics_bound (in-peak vs matched out-of-peak sites), table05c_dna_physics_sets
+## Figures: fig05a_dna_physics_background, fig05b_dna_physics_bound
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
 cfg <- args_config()
 dp <- cfg$dna_physics %||% list()
 fdr <- as.numeric(dp[["fdr"]] %||% 0.05)
 D <- file.path(cfg$work, "dna_physics")
-clear_figures(cfg, "^fig2[12]_dna_physics_")
+clear_figures(cfg, "^fig05[ab]_dna_physics_")
 te <- rd(file.path(D, "tests.tsv"))
-if (is.null(te)) stop(file.path(D, "tests.tsv"), " missing: run step 23 from the start")
+if (is.null(te)) stop(file.path(D, "tests.tsv"), " missing: run step 12 from the start")
 te[, significant := !is.na(q) & q < fdr]
 ri <- rbindlist(lapply(list.files(D, "\\.run_info\\.tsv$", full.names = TRUE), function(f) {
   x <- fread(f); as.data.table(setNames(as.list(x$value), x$key))
 }), fill = TRUE)
-if (nrow(ri)) wt(ri, cfg, "table08c_dna_physics_sets")
+if (nrow(ri)) wt(ri, cfg, "table05c_dna_physics_sets")
 
 FEAT_LAB <- c(core_MGW = "Core: minor groove width", core_ProT = "Core: propeller twist", core_Roll = "Core: roll",
               core_HelT = "Core: helix twist", core_EP = "Core: electrostatic potential",
@@ -26,7 +26,7 @@ FEAT_LAB <- c(core_MGW = "Core: minor groove width", core_ProT = "Core: propelle
               aww_period = "10-bp A/T periodicity", cpg_oe = "CpG observed/expected")
 for (cmp in c("background", "bound")) {
   x <- te[comparison == cmp]
-  name <- if (cmp == "background") "table08_dna_physics_background" else "table08b_dna_physics_bound"
+  name <- if (cmp == "background") "table05a_dna_physics_background" else "table05b_dna_physics_bound"
   wt(x[order(unit_type, unit_id, feature)], cfg, name)
   pd <- x[status == "tested"]
   if (!nrow(pd)) { msg("no ", cmp, " comparison tested"); next }
@@ -37,7 +37,7 @@ for (cmp in c("background", "bound")) {
   pd[, feat := factor(feat, levels = unique(c(FEAT_LAB[names(FEAT_LAB) %in% pd$feature], sort(unique(feat)))))]
   pd[, utype := factor(fifelse(unit_type == "family", "Families", "Modules"), levels = c("Families", "Modules"))]
   lim <- max(0.2, quantile(abs(pd$smd), 0.98, na.rm = TRUE))
-  fig <- if (cmp == "background") "fig21_dna_physics_background" else "fig22_dna_physics_bound"
+  fig <- if (cmp == "background") "fig05a_dna_physics_background" else "fig05b_dna_physics_bound"
   p <- ggplot(pd, aes(feat, unit, fill = pmax(-lim, pmin(lim, smd)))) + geom_tile(colour = "white") +
     geom_text(aes(label = ifelse(significant, "*", "")), size = 3, vjust = 0.75) +
     facet_grid(utype ~ ., scales = "free_y", space = "free_y") +
