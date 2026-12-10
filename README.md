@@ -245,7 +245,20 @@ Rscript R/plot_chrom_coverage.R --chrom chr9 --crossrun crossrun_out_human_broad
 - `table04b_known_by_tf_class`: collapses redundant motifs by TF class. Supply `tf_class_table`, which `bin/fetch_jaspar_classes.py` can build for JASPAR IDs; otherwise motifs are grouped by TF name.
 - `table04c_family_known_matches`: top 5 known matches per family.
 - `table04d_sea_known_long`.
-- Figures: `fig08` dot plot (a black ring marks samples where a de novo motif also matched), `fig09` class bar chart.
+- `table04e_module_tf_terms` / `table04f_module_tf_genes` and `fig20` (`R/31_known_tf_terms.R`): for each
+  co-occupancy module (primary members; a family without a module on its own), the TF genes of the known motifs its
+  family representatives match (Tomtom E ≤ `known_evalue`; JASPAR dimers `A::B` give both genes, each gene counts
+  once) are tested for TF class and family (`tf_class_table`), GO biological process and Reactome terms
+  (`tf_gene_sets`). Universe: all TF genes of `known_motif_dbs` that the source annotates, not the genome. One-sided
+  Fisher test, terms of `min_set_size`..`max_set_size` (10..500) universe TFs, BH within each source
+  (`motifs.tf_terms`). Paralogous TFs share motifs, so a term made of one paralogous group restates motif similarity:
+  read the genes column.
+  Build `tf_gene_sets` once (cluster, login node, from the project directory; about 30–60 MB downloaded):
+  `python3 bin/fetch_tf_gene_sets.py --out resources/tf_gene_sets.tsv --keep-downloads resources/tf_gene_sets_src --log-dir logs`.
+  GO comes from a dated release (`--go-release`, default 2026-08-05); Reactome only publishes its current release,
+  so the file's MD5 and date are written into the table header and the downloads are kept for rebuilding.
+- Figures: `fig08` dot plot (a black ring marks samples where a de novo motif also matched), `fig09` class bar chart,
+  `fig20` module TF terms.
 
 **Q4. Recurrent regions and overlap**
 

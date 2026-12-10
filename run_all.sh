@@ -69,7 +69,8 @@ step 8  "regions"               bash "$ROOT/steps/08_regions.sh" "$ENV"
 step 9  "sample overview, Q1 motifs" bash -c 'bash "$1" "$2" && Rscript "$3" "$6" && Rscript "$4" "$6" && Rscript "$5" "$6"' _ \
         "$ROOT/steps/09_peak_info.sh" "$ENV" "$ROOT/R/05_peaks.R" "$ROOT/R/06_contigs.R" "$ROOT/R/10_motifs.R" "$CFG"
 step 10 "Q2 repeats"            Rscript "$ROOT/R/20_repeats.R" "$CFG"
-step 11 "Q3 known motifs"       Rscript "$ROOT/R/30_known_motifs.R" "$CFG"
+step 11 "Q3 known motifs"       bash -c 'Rscript "$1" "$3" && Rscript "$2" "$3"' _ \
+        "$ROOT/R/30_known_motifs.R" "$ROOT/R/31_known_tf_terms.R" "$CFG"
 step 12 "Q4 regions"            Rscript "$ROOT/R/40_regions.R" "$CFG"
 step 13 "Q5 metadata"           Rscript "$ROOT/R/50_metadata.R" "$CFG"
 step 14 "QC computations"       bash "$ROOT/steps/14_qc.sh" "$ENV"

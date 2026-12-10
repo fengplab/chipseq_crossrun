@@ -268,6 +268,32 @@ table04d_sea_known_long	fp_pct	Percentage of control sequences with the motif.
 table04d_sea_known_long	enr_ratio	SEA enrichment ratio.
 table04d_sea_known_long	pvalue	SEA p-value.
 table04d_sea_known_long	qvalue	SEA q-value.
+table04e_module_tf_terms	_table_	TF term enrichment per co-occupancy module (step 11): TF classes/families (tf_class_table), GO biological processes and Reactome pathways (tf_gene_sets) of the TFs whose known motifs the module's families match (Tomtom E <= known_evalue), against all TFs of the known-motif databases.
+table04e_module_tf_terms	module_id	Co-occupancy module (primary members only); a family without a module is tested alone under its own ID.
+table04e_module_tf_terms	n_families	Families in the module.
+table04e_module_tf_terms	families	The module's families.
+table04e_module_tf_terms	source	Term source: JASPAR TF class, JASPAR TF family, GO BP or Reactome.
+table04e_module_tf_terms	term_id	Term identifier (GO ID, Reactome stable ID, or the class/family name).
+table04e_module_tf_terms	term_name	Term name.
+table04e_module_tf_terms	n_module_tfs	TF genes of the known motifs the module matches (each gene once).
+table04e_module_tf_terms	n_module_tfs_annotated	Those annotated by the source (the sample size of the test).
+table04e_module_tf_terms	n_universe	TF genes of all known motifs annotated by the source (the universe).
+table04e_module_tf_terms	n_term_tfs	Universe TF genes in the term (min_set_size..max_set_size).
+table04e_module_tf_terms	n_overlap	Module TF genes in the term.
+table04e_module_tf_terms	expected	n_module_tfs_annotated x n_term_tfs / n_universe.
+table04e_module_tf_terms	fold	n_overlap / expected.
+table04e_module_tf_terms	p	One-sided Fisher exact (hypergeometric upper tail) p-value.
+table04e_module_tf_terms	q	Benjamini-Hochberg q within the source, over all module x term tests of the source.
+table04e_module_tf_terms	genes	Module TF genes in the term.
+table04e_module_tf_terms	significant	q < motifs.tf_terms.fdr.
+table04f_module_tf_genes	_table_	The TF genes behind table04e: one row per module, family, matched known motif and gene.
+table04f_module_tf_genes	module_id	Module (primary membership) or the family itself when it has no module.
+table04f_module_tf_genes	family_id	Motif family.
+table04f_module_tf_genes	motif_id	Known motif matched by the family representative.
+table04f_module_tf_genes	alt_id	Known motif name.
+table04f_module_tf_genes	e_value	Tomtom E-value of the match.
+table04f_module_tf_genes	gene	TF gene symbol from the motif name (dimers split, upper case).
+table04f_module_tf_genes	sources	Term sources that annotate the gene (none = outside every universe).
 table05_all_regions	region_id	Merged-region identifier.
 table05_all_regions	n_samples	Number of samples with a peak in the region.
 table05_all_regions	samples	Comma-separated list of those samples.

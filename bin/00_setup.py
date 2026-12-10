@@ -409,6 +409,21 @@ def main():
             die(f"motifs.dfam_terms.{key} must be {'a whole number' if integer else 'a number'} in [{lo}, {hi}] (got {v!r})")
     if dtm.get("enabled", True) and not cfg.get("repeat_consensus_fasta"):
         warn("motifs.dfam_terms is on but repeat_consensus_fasta is not set: no Dfam term enrichment will be made")
+    ttm = mot.get("tf_terms") or {}
+    if not isinstance(ttm, dict):
+        die("motifs.tf_terms must be a block of settings")
+    for key, lo, hi, dflt, integer in (("min_set_size", 1, 10 ** 6, 10, True), ("max_set_size", 1, 10 ** 6, 500, True),
+                                       ("fdr", 1e-9, 1, 0.05, False)):
+        v = ttm.get(key, dflt)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or (integer and int(v) != v) or not lo <= v <= hi:
+            die(f"motifs.tf_terms.{key} must be {'a whole number' if integer else 'a number'} in [{lo}, {hi}] (got {v!r})")
+    if ttm.get("min_set_size", 10) > ttm.get("max_set_size", 500):
+        die("motifs.tf_terms.min_set_size must be <= max_set_size")
+    for key in ("tf_class_table", "tf_gene_sets"):
+        if cfg.get(key) and not os.path.isfile(cfg[key]):
+            die(f"{key} not found: {cfg[key]}")
+    if not cfg.get("tf_class_table") and not cfg.get("tf_gene_sets"):
+        warn("neither tf_class_table nor tf_gene_sets is set: no TF term enrichment (step 11, table04e)")
     if bmod.get("model_classes", "censat") not in ("censat", "censat_repeatmasker"):
         die("binding_models.model_classes must be censat or censat_repeatmasker")
     dbs = cfg.get("known_motif_dbs") or []

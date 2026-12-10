@@ -10,7 +10,7 @@ sections:
   - title: "Repeats, centromeres and satellites (Q2)"
     figures: [fig04, fig05, fig06, fig07]
   - title: "Similarity to known DNA-binding-protein motifs (Q3)"
-    figures: [fig08, fig09]
+    figures: [fig08, fig09, fig20]
   - title: "Recurrent regions and overlap between samples (Q4)"
     figures: [fig10, fig11, fig12, fig13]
   - title: "Relationships with sample metadata (Q5)"
@@ -311,6 +311,22 @@ figures:
     abbreviations:
       TF: "transcription factor"
       SEA: "Simple Enrichment Analysis"
+
+  fig20:
+    title: "Terms of the transcription factors whose known motifs each module matches"
+    meaning: >
+      Each co-occupancy module's motif families are compared with known motifs (Tomtom). The TFs behind the matched
+      motifs are tested for over-representation of TF structural classes and families (JASPAR), GO biological
+      processes and Reactome pathways, against all TFs in the motif databases rather than the whole genome (otherwise
+      every TF-related term would come out enriched). Each TF gene counts once. Paralogous TFs share a motif, so a
+      term enriched because it holds one paralogous group restates motif similarity; check the genes in table04e.
+    axes:
+      - "x-axis: module (or a family without a module); members in table04e, column families."
+      - "y-axis: terms, grouped by source; significant terms, or the 3 smallest p per source when none is."
+      - "Point size: module TFs in the term; colour: -log10 q; filled = q below motifs.tf_terms.fdr."
+    abbreviations:
+      TF: "transcription factor"
+      GO: "Gene Ontology"
 
   fig10:
     title: "How many samples share each region"

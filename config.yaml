@@ -50,6 +50,8 @@ known_motif_dbs:                 # MEME format; used identically for every sampl
   - /path/to/JASPAR2024_CORE_vertebrates_non-redundant.meme
   - /path/to/H12CORE_meme_format.meme
 tf_class_table: null             # optional TSV: motif_id, tf_class, tf_family (see bin/fetch_jaspar_classes.py)
+tf_gene_sets: null               # optional TSV source, term_id, term_name, gene (GO BP + Reactome by gene symbol;
+                                 #   bin/fetch_tf_gene_sets.py builds it): TF term enrichment per module (table04e)
 repeat_consensus_fasta: null     # optional FASTA of repeat consensus sequences (e.g. Dfam export)
 
 # ---- Metadata model ------------------------------------------------------------------------------
@@ -226,6 +228,13 @@ motifs:
     min_term_seqs: 3             # terms with fewer consensus sequences (after elim) are not tested
     universal_p: 0.01            # a consensus is universal when at least universal_frac of the families match it at
     universal_frac: 0.75         #   length-corrected p <= universal_p (listed in table02h; kept in the tests)
+  tf_terms:                      # TF term enrichment per co-occupancy module (step 11: table04e/f, Figure 20; needs
+                                 # tf_class_table and/or tf_gene_sets). Module TFs = genes of the known motifs its
+                                 # family representatives match (Tomtom E <= known_evalue), each gene once; universe =
+                                 # all TF genes of known_motif_dbs annotated by the source; one-sided Fisher; BH per source
+    min_set_size: 10             # terms with fewer / more universe TF genes are not tested
+    max_set_size: 500
+    fdr: 0.05
 
 # ---- Inverted repeats (step 05; report Q1, table02e/table02f, Figure 18) ---------------------------
 # EMBOSS einverted on every sample's peak windows, on a dinucleotide-preserving shuffle of each window (same
