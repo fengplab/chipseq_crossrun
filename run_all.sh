@@ -11,11 +11,13 @@
 #          19 R: binding models, Levels 2-3 (meta-regression, shrinkage) | 20 R: binding models, sample similarity
 #          21 report (all figures + data dictionary)
 #          22 extra figures, not in the report: coverage along every contig, pie charts, insert sizes (<outdir>/extra/)
+#          23 DNA physical properties of the motif sites (dna_physics.enabled; off by default). Runs before the
+#             report (21) when both are in the range; run alone with "23 23", then "21 21"
 #          (before the binding models were completed the report was step 18 and the extra figures step 19)
 # Steps are idempotent: finished per-sample outputs are reused, delete them to force a rerun.
 set -euo pipefail
 CFG="$(cd "$(dirname "${1:?config.yaml}")" && pwd)/$(basename "$1")"
-FIRST="${2:-0}"; LAST="${3:-22}"
+FIRST="${2:-0}"; LAST="${3:-23}"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OUT=$(python3 -c "import yaml,os,sys; print(os.path.abspath(yaml.safe_load(open(sys.argv[1]))['outdir']))" "$CFG")
 ENV="$OUT/work/config.env"
@@ -80,6 +82,7 @@ step 17 "binding models: design"      Rscript "$ROOT/R/65_design.R" "$CFG"
 step 18 "binding models: Level 1"     bash "$ROOT/steps/18_level1.sh" "$ENV"
 step 19 "binding models: Levels 2-3"  Rscript "$ROOT/R/72_levels23.R" "$CFG"
 step 20 "binding models: similarity"  Rscript "$ROOT/R/74_similarity.R" "$CFG"
+step 23 "DNA physical properties" bash "$ROOT/steps/23_dna_physics.sh" "$ENV"   # before the report in a full run
 step 21 "report"                python3 "$ROOT/bin/build_report.py" "$CFG"
 step 22 "extra figures"         bash "$ROOT/steps/19_extra_plots.sh" "$ENV"
 [[ "${CROSSRUN_PROFILE:-0}" == "1" ]] && python3 "$ROOT/bin/profile_summary.py" "$OUT" >&2 || true

@@ -19,6 +19,8 @@ sections:
     figures: [qc01, qc02, qc04, qc05, qc06]
   - title: "Binding models: motif effects on binding across the genome"
     figures: [mod01, mod02, mod03, mod04, mod05, mod06, mod07]
+  - title: "DNA physical properties of the motif sites"
+    figures: [fig21, fig22]
 
 figures:
   pk01:
@@ -327,6 +329,34 @@ figures:
     abbreviations:
       TF: "transcription factor"
       GO: "Gene Ontology"
+
+  fig21:
+    title: "DNA physical properties of motif sites vs GC-matched random positions"
+    meaning: >
+      For each motif family (and each co-occupancy module, pooling its members), the DNA around its genome-wide sites
+      is compared with random genome positions that have the same GC content: predicted DNA shape over the 147 bp
+      around the site, predicted nucleosome occupancy, 10-bp A/T periodicity and CpG content. Red: higher at the
+      motif sites. Sites in one array are not independent, so significance comes from resampling 10-Mb genome blocks;
+      the smallest possible p is 1 / (resamples + 1).
+    axes:
+      - "x-axis: feature."
+      - "y-axis: family or module."
+      - "Colour: standardised difference (sites minus random positions, in site-level SD); * q below dna_physics.fdr."
+    abbreviations:
+      GC: "share of G and C bases"
+      CpG o/e: "CpG dinucleotides observed / expected from C and G content"
+
+  fig22:
+    title: "DNA physical properties of bound (in-peak) vs unbound motif sites"
+    meaning: >
+      Within each motif family, sites that lie in a peak are compared with sites of the same family outside peaks,
+      matched on CenSat class and GC content. The motif is the same on both sides, so a difference points to the DNA
+      context of the bound sites (shape around the site, nucleosome occupancy, A/T periodicity) rather than the motif.
+      Red: higher at in-peak sites.
+    axes:
+      - "x-axis: feature (core = the motif site itself; window = 147 bp around it)."
+      - "y-axis: family or module."
+      - "Colour: standardised difference (in-peak minus matched out-of-peak); * q below dna_physics.fdr."
 
   fig10:
     title: "How many samples share each region"

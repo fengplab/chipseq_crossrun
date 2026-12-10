@@ -273,6 +273,34 @@ Rscript R/plot_chrom_coverage.R --chrom chr9 --crossrun crossrun_out_human_broad
 - Figure: `fig16` PCA with a sample-cluster panel followed by one panel per covariate.
 - Covariate effects on binding are estimated by the binding models (steps 16–17, below). The earlier per-feature linear models, linear time trends, detection tests and PERMANOVA (`table06_metadata_effects`, `table06b`, `table06c`, `table06d`, `table07`, `table07b`, Figures 14–15) were removed; step 13 deletes their files from earlier runs.
 
+## DNA physical properties (step 23)
+
+Off by default (`dna_physics.enabled`). For every motif family and every co-occupancy module (primary members),
+`steps/23_dna_physics.sh` asks whether the sites have unusual DNA physical properties:
+- **(a) background** (`table08_dna_physics_background`, Figure 21): the family's genome-wide sites against random
+  genome positions with the same GC distribution (GC of the 147-bp window, 2% bins);
+- **(b) bound** (`table08b_dna_physics_bound`, Figure 22): the family's in-peak sites (midpoint in a peak of any
+  sample) against its out-of-peak sites matched on CenSat class and GC. The motif is the same on both sides, so a
+  difference describes the context of the bound sites.
+
+Features (`R/dna_physics_lib.R`): DNA shape from DNAshapeR (minor groove width, propeller twist, roll, helix twist,
+electrostatic potential) averaged over the motif site (`core_*`, comparison (b) only) and the 147-bp window
+(`window_*`); NuPoP nucleosome occupancy (human model) at the centre and over the central 147 bp of a 1,001-bp window,
+on up to `nucleosome_max_sites` sites per set because NuPoP takes one sequence at a time; a 10-bp A/T periodicity
+score (normalised periodogram of AA/TT/TA at 10.4 bp; written for this pipeline, not an established tool); CpG o/e.
+GC is matched and not tested.
+
+Statistics: difference of means. Sites in one array are not independent, so p comes from a bootstrap over 10-Mb
+genome blocks (`resamples`, 999,999 by default): the smallest possible p is 1 / (resamples + 1) = 1e-6. The number
+of sites (`max_sites`) sets power, not this floor. Effect sizes: standardised difference and Cliff's delta. BH within
+each comparison, separately for families and modules. `table08c_dna_physics_sets` gives the set sizes and how many
+sites could not be matched.
+
+Time: the per-family sets and features run `threads` families at a time; the bootstrap takes about 20 s per family
+or module and comparison at 999,999 resamples (about an hour for 70 families and 15 modules). NuPoP time is not yet
+measured: try `nucleosome_max_sites` on a few families first. A full run executes step 23 before the report (21);
+alone: `./run_all.sh config.yaml 23 23`, then `./run_all.sh config.yaml 21 21`.
+
 ## Binding models (steps 16–20) and bin-size tuning
 
 Binding is the mean per-base fragment coverage of a fixed-size genomic bin, as log2 IP over input (both per million fragments, plus ε = the 1st percentile of non-zero input). Bins tile every host nuclear chromosome from position 0 (BED, 0-based half-open). The old peak-window regression models (tables 08–12, Figures 17–20, `models:` block) were removed; a config that still has a `models:` block gets a warning and the block is ignored.
@@ -680,6 +708,19 @@ Outputs go to `<outdir>/extra/oligo_activation/` (or `--out`):
 - `oligo_motif_patterns.png/.pdf`: patterns, with raw shift and CI and the shrunken difference;
 - `oligo_motif_affinity.png/.pdf`: rho heatmap for affinity;
 - `oligo_fimo_all.tsv`, `run_info.tsv`.
+
+**DNA physical properties of the oligos** (`extra/oligo_activation/oligo_dna_physics.R`; cluster login node or
+laptop, crossrun environment active; seconds to minutes). Reads `oligo_activation.tsv` from the run above and
+correlates each oligo's DNA shape (DNAshapeR), GC, CpG o/e, 10-bp A/T periodicity and, when every oligo is at least
+147 bp, NuPoP nucleosome occupancy (the same features as pipeline step 23) with the median activation rank, which is
+taken on the replicate-averaged log2 folds. Spearman rho with a permutation p (99,999 permutations by default) and
+BH over features; rho < 0 means the feature is higher in oligos that activate more. With a few dozen oligos this is
+exploratory, and GC correlates with several shape features, so check the GC row first.
+
+    Rscript extra/oligo_activation/oligo_dna_physics.R --activation <out>/oligo_activation.tsv
+
+Writes `oligo_dna_physics_features.tsv`, `oligo_dna_physics_correlations.tsv` and `oligo_dna_physics.png/.pdf`
+next to the activation table (`--out` to change).
 
 ## Testing
 

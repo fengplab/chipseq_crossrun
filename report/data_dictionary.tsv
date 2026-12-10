@@ -65,6 +65,29 @@ table04_known_motif_ranking	_table_	One row per known motif with any evidence: S
 table04b_known_by_tf_class	_table_	Known-motif evidence collapsed by TF structural class (or TF name when no class table was supplied).
 table04c_family_known_matches	_table_	Up to 5 best known-motif matches (Tomtom) for each motif family representative.
 table04d_sea_known_long	_table_	SEA result for every known motif reported as enriched in every sample.
+table08_dna_physics_background	_table_	DNA physical properties of each family's (or module's) genome-wide motif sites vs GC-matched random genome positions (step 23, comparison background).
+table08_dna_physics_background	unit_id	Family or co-occupancy module.
+table08_dna_physics_background	unit_type	family or module (a module pools its primary members' sites, each position once).
+table08_dna_physics_background	families	Families in the unit.
+table08_dna_physics_background	comparison	background (target vs GC-matched random positions) or bound (in-peak vs matched out-of-peak sites).
+table08_dna_physics_background	feature	core_* / window_*: DNAshapeR shape mean over the site / the window; nuc_occ_*: NuPoP occupancy; aww_period: 10-bp A/T periodicity; cpg_oe: CpG observed/expected.
+table08_dna_physics_background	n_target	Sites of the first set with this feature (target, or in_peak).
+table08_dna_physics_background	n_comparison	Sites of the second set with this feature (background, or out_matched).
+table08_dna_physics_background	blocks	Genome blocks holding a site of either set (the bootstrap units).
+table08_dna_physics_background	mean_target	Mean of the feature in the first set.
+table08_dna_physics_background	mean_comparison	Mean in the second set.
+table08_dna_physics_background	diff	mean_target - mean_comparison.
+table08_dna_physics_background	ci_low	2.5th percentile of the block-bootstrap differences.
+table08_dna_physics_background	ci_high	97.5th percentile.
+table08_dna_physics_background	smd	diff / pooled site-level SD.
+table08_dna_physics_background	cliffs_delta	P(first > second) - P(first < second), over sites.
+table08_dna_physics_background	p	Two-sided block-bootstrap p (centred bootstrap; a draw missing one set counts as extreme).
+table08_dna_physics_background	q	BH q within the comparison, separately for families and modules.
+table08_dna_physics_background	p_floor	Smallest possible p: 1 / (resamples + 1).
+table08_dna_physics_background	resamples	Bootstrap resamples.
+table08_dna_physics_background	status	tested, or why not (too few sites or blocks).
+table08b_dna_physics_bound	_table_	As table08_dna_physics_background for comparison bound: each family's in-peak sites vs its out-of-peak sites matched on CenSat class and GC (same columns).
+table08c_dna_physics_sets	_table_	Per family: FIMO rows, sites kept and in peaks, set sizes (target, background, in_peak, out_matched), candidates drawn and sites that could not be matched (shortfall).
 table05_all_regions	_table_	Every merged region (union of all samples' peaks) with recurrence, annotation and artifact flags.
 table05_recurrent_regions	_table_	The top-N merged regions ranked by number of samples, then number of distinct conditions.
 table05b_jaccard_matrix	_table_	Pairwise Jaccard similarity of samples' peak sets (square matrix).
