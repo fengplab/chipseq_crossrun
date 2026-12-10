@@ -245,7 +245,20 @@ Rscript R/plot_chrom_coverage.R --chrom chr9 --crossrun crossrun_out_human_broad
 - `table04b_known_by_tf_class`: collapses redundant motifs by TF class. Supply `tf_class_table`, which `bin/fetch_jaspar_classes.py` can build for JASPAR IDs; otherwise motifs are grouped by TF name.
 - `table04c_family_known_matches`: top 5 known matches per family.
 - `table04d_sea_known_long`.
-- Figures: `fig08` dot plot (a black ring marks samples where a de novo motif also matched), `fig09` class bar chart.
+- `table04e_module_tf_terms` / `table04f_module_tf_genes` and `fig20` (`R/31_known_tf_terms.R`): for each
+  co-occupancy module (primary members; a family without a module on its own), the TF genes of the known motifs its
+  family representatives match (Tomtom E ≤ `known_evalue`; JASPAR dimers `A::B` give both genes, each gene counts
+  once) are tested for TF class and family (`tf_class_table`), GO biological process and Reactome terms
+  (`tf_gene_sets`). Universe: all TF genes of `known_motif_dbs` that the source annotates, not the genome. One-sided
+  Fisher test, terms of `min_set_size`..`max_set_size` (10..500) universe TFs, BH within each source
+  (`motifs.tf_terms`). Paralogous TFs share motifs, so a term made of one paralogous group restates motif similarity:
+  read the genes column.
+  Build `tf_gene_sets` once (cluster, login node, from the project directory; about 30–60 MB downloaded):
+  `python3 bin/fetch_tf_gene_sets.py --out resources/tf_gene_sets.tsv --keep-downloads resources/tf_gene_sets_src --log-dir logs`.
+  GO comes from a dated release (`--go-release`, default 2026-08-05); Reactome only publishes its current release,
+  so the file's MD5 and date are written into the table header and the downloads are kept for rebuilding.
+- Figures: `fig08` dot plot (a black ring marks samples where a de novo motif also matched), `fig09` class bar chart,
+  `fig20` module TF terms.
 
 **Q4. Recurrent regions and overlap**
 
@@ -259,6 +272,34 @@ Rscript R/plot_chrom_coverage.R --chrom chr9 --crossrun crossrun_out_human_broad
 - `table06e_sample_clusters`: cluster of each sample from Ward hierarchical clustering of the scaled sample features, with the number of clusters chosen by mean silhouette width (2–8).
 - Figure: `fig16` PCA with a sample-cluster panel followed by one panel per covariate.
 - Covariate effects on binding are estimated by the binding models (steps 16–17, below). The earlier per-feature linear models, linear time trends, detection tests and PERMANOVA (`table06_metadata_effects`, `table06b`, `table06c`, `table06d`, `table07`, `table07b`, Figures 14–15) were removed; step 13 deletes their files from earlier runs.
+
+## DNA physical properties (step 23)
+
+Off by default (`dna_physics.enabled`). For every motif family and every co-occupancy module (primary members),
+`steps/23_dna_physics.sh` asks whether the sites have unusual DNA physical properties:
+- **(a) background** (`table08_dna_physics_background`, Figure 21): the family's genome-wide sites against random
+  genome positions with the same GC distribution (GC of the 147-bp window, 2% bins);
+- **(b) bound** (`table08b_dna_physics_bound`, Figure 22): the family's in-peak sites (midpoint in a peak of any
+  sample) against its out-of-peak sites matched on CenSat class and GC. The motif is the same on both sides, so a
+  difference describes the context of the bound sites.
+
+Features (`R/dna_physics_lib.R`): DNA shape from DNAshapeR (minor groove width, propeller twist, roll, helix twist,
+electrostatic potential) averaged over the motif site (`core_*`, comparison (b) only) and the 147-bp window
+(`window_*`); NuPoP nucleosome occupancy (human model) at the centre and over the central 147 bp of a 1,001-bp window,
+on up to `nucleosome_max_sites` sites per set because NuPoP takes one sequence at a time; a 10-bp A/T periodicity
+score (normalised periodogram of AA/TT/TA at 10.4 bp; written for this pipeline, not an established tool); CpG o/e.
+GC is matched and not tested.
+
+Statistics: difference of means. Sites in one array are not independent, so p comes from a bootstrap over 10-Mb
+genome blocks (`resamples`, 999,999 by default): the smallest possible p is 1 / (resamples + 1) = 1e-6. The number
+of sites (`max_sites`) sets power, not this floor. Effect sizes: standardised difference and Cliff's delta. BH within
+each comparison, separately for families and modules. `table08c_dna_physics_sets` gives the set sizes and how many
+sites could not be matched.
+
+Time: the per-family sets and features run `threads` families at a time; the bootstrap takes about 20 s per family
+or module and comparison at 999,999 resamples (about an hour for 70 families and 15 modules). NuPoP time is not yet
+measured: try `nucleosome_max_sites` on a few families first. A full run executes step 23 before the report (21);
+alone: `./run_all.sh config.yaml 23 23`, then `./run_all.sh config.yaml 21 21`.
 
 ## Binding models (steps 16–20) and bin-size tuning
 
@@ -476,14 +517,21 @@ log says so and the least-bad one is recommended.
   - per pair (`bin/module_evidence.py`, `table02d`), each on [0, 1]:
     - `periodicity`: correlation of the two families' spacing histograms from the wide-window scan
       (`spacing_flank`): families from the same tandem repeat share its period;
-    - `cooccupancy`: the co-occupancy rule below, on the genome-wide sites (the in-peak value is reported too);
+    - `cooccupancy`: sharing `cooccupancy_bin` (1 kb) genome bins, a site counting in the bin of its midpoint.
+      Per direction, (observed − expected) / (1 − expected), floored at 0, where expected is the other family's
+      share of all bins (a family in a third of all bins shares a third of anyone's bins by chance); the two
+      directions are combined by the containment / floor rule below. The earlier site-overlap measure and its
+      in-peak value are reported only;
+    - `censat`: the same corrected rule on individual CenSat records (each annotated array or region) instead of
+      bins: two families in the same arrays. NA for a family in fewer than `min_censat_records` (3) records;
     - `offset`: one fixed distance between the families' nearest sites (within `offset_window`, 300 bp), above
       what the same sites moved at random give: the same repeat read in another frame;
     - `motif`: Tomtom similarity of the representatives, 1 − min(1, E / `family_evalue`);
-  - `combined` = weighted mean of the kinds a pair has (`weights`; default periodicity 0.4, the others 0.2);
+  - `combined` = weighted mean of the kinds a pair has (`weights`; default periodicity 0.35, co-occupancy 0.2,
+    CenSat 0.2, motif 0.15, offset 0.1);
   - Leiden communities (modularity) of the graph of pairs with `combined` ≥ `min_edge`, at the resolution in
     `resolutions` whose partition changes least (mean adjusted Rand index) when the genome is resampled in
-    `resample_block` blocks (`resamples` times; co-occupancy and offset recomputed). Partitions with one community or
+    `resample_block` blocks (`resamples` times; co-occupancy, CenSat and offset recomputed). Partitions with one community or
     every family alone do not count. `resolution` fixes it instead;
   - a family is also a secondary member of another module when its mean similarity to that module is ≥
     `secondary_frac` (0.8) × its mean similarity to its own module; secondary memberships also enter the Dfam
@@ -660,6 +708,19 @@ Outputs go to `<outdir>/extra/oligo_activation/` (or `--out`):
 - `oligo_motif_patterns.png/.pdf`: patterns, with raw shift and CI and the shrunken difference;
 - `oligo_motif_affinity.png/.pdf`: rho heatmap for affinity;
 - `oligo_fimo_all.tsv`, `run_info.tsv`.
+
+**DNA physical properties of the oligos** (`extra/oligo_activation/oligo_dna_physics.R`; cluster login node or
+laptop, crossrun environment active; seconds to minutes). Reads `oligo_activation.tsv` from the run above and
+correlates each oligo's DNA shape (DNAshapeR), GC, CpG o/e, 10-bp A/T periodicity and, when every oligo is at least
+147 bp, NuPoP nucleosome occupancy (the same features as pipeline step 23) with the median activation rank, which is
+taken on the replicate-averaged log2 folds. Spearman rho with a permutation p (99,999 permutations by default) and
+BH over features; rho < 0 means the feature is higher in oligos that activate more. With a few dozen oligos this is
+exploratory, and GC correlates with several shape features, so check the GC row first.
+
+    Rscript extra/oligo_activation/oligo_dna_physics.R --activation <out>/oligo_activation.tsv
+
+Writes `oligo_dna_physics_features.tsv`, `oligo_dna_physics_correlations.tsv` and `oligo_dna_physics.png/.pdf`
+next to the activation table (`--out` to change).
 
 ## Testing
 

@@ -50,6 +50,8 @@ known_motif_dbs:                 # MEME format; used identically for every sampl
   - /path/to/JASPAR2024_CORE_vertebrates_non-redundant.meme
   - /path/to/H12CORE_meme_format.meme
 tf_class_table: null             # optional TSV: motif_id, tf_class, tf_family (see bin/fetch_jaspar_classes.py)
+tf_gene_sets: null               # optional TSV source, term_id, term_name, gene (GO BP + Reactome by gene symbol;
+                                 #   bin/fetch_tf_gene_sets.py builds it): TF term enrichment per module (table04e)
 repeat_consensus_fasta: null     # optional FASTA of repeat consensus sequences (e.g. Dfam export)
 
 # ---- Metadata model ------------------------------------------------------------------------------
@@ -159,10 +161,14 @@ motifs:
     method: leiden               # leiden: combined evidence, Leiden at the most stable resolution | linkage: the earlier
                                  #   rule (peak-window co-occupancy, average linkage cut at family_cooccupancy_min)
     weights:                     # combined similarity = weighted mean of the evidence each pair has (missing kinds drop out)
-      periodicity: 0.4           # correlation of the wide-window spacing histograms (needs spacing_flank; else standard)
-      cooccupancy: 0.2           # genome-wide site co-occupancy (family_cooccupancy_overlap / _containment / _floor rule)
-      motif: 0.2                 # Tomtom: 1 - min(1, E / family_evalue) between the family representatives
-      offset: 0.2                # one fixed distance between the families' nearest sites (same repeat, another frame)
+      periodicity: 0.35          # correlation of the wide-window spacing histograms (needs spacing_flank; else standard)
+      cooccupancy: 0.2           # sharing cooccupancy_bin-bp genome bins, corrected for chance sharing
+                                 #   ((observed - expected) / (1 - expected); family_cooccupancy_containment / _floor rule)
+      censat: 0.2                # sharing individual CenSat records (arrays), same correction; 0 = leave out
+      motif: 0.15                # Tomtom: 1 - min(1, E / family_evalue) between the family representatives
+      offset: 0.1                # one fixed distance between the families' nearest sites (same repeat, another frame)
+    cooccupancy_bin: 1000        # bin size (bp) for the co-occupancy evidence; a site counts in the bin of its midpoint
+    min_censat_records: 3        # a family in fewer CenSat records: no CenSat evidence for its pairs
     offset_window: 300           # nearest-site distances counted up to this many bp
     offset_max_sites: 20000      # sites sampled (seeded) per pair for the offset
     min_offset_pairs: 30         # fewer distances: no offset evidence for the pair
@@ -222,6 +228,32 @@ motifs:
     min_term_seqs: 3             # terms with fewer consensus sequences (after elim) are not tested
     universal_p: 0.01            # a consensus is universal when at least universal_frac of the families match it at
     universal_frac: 0.75         #   length-corrected p <= universal_p (listed in table02h; kept in the tests)
+  tf_terms:                      # TF term enrichment per co-occupancy module (step 11: table04e/f, Figure 20; needs
+                                 # tf_class_table and/or tf_gene_sets). Module TFs = genes of the known motifs its
+                                 # family representatives match (Tomtom E <= known_evalue), each gene once; universe =
+                                 # all TF genes of known_motif_dbs annotated by the source; one-sided Fisher; BH per source
+    min_set_size: 10             # terms with fewer / more universe TF genes are not tested
+    max_set_size: 500
+    fdr: 0.05
+
+# ---- DNA physical properties (step 23; table08/08b/08c, Figures 21-22) -----------------------------------
+# Per motif family and co-occupancy module: DNA shape (DNAshapeR), predicted nucleosome occupancy (NuPoP), 10-bp A/T
+# periodicity and CpG o/e of the sites, compared (a) with GC-matched random genome positions and (b) between in-peak
+# sites and out-of-peak sites of the same family matched on CenSat class and GC. p from a 10-Mb block bootstrap.
+dna_physics:
+  enabled: false                 # needs bioconductor-dnashaper and bioconductor-nupop (environment.yml)
+  max_sites: 20000               # sites per set (seeded sample); sets power, not the p floor
+  candidate_factor: 10           # candidates drawn per site for matching (random positions; out-of-peak sites)
+  gc_bin: 0.02                   # GC bin width for matching (GC of the window)
+  window: 147                    # bp around the site midpoint (one nucleosome) for window_* features and GC
+  context: 1001                  # bp around the midpoint for nucleosome prediction and A/T periodicity
+  nucleosome: true               # NuPoP (human model) on up to nucleosome_max_sites sites per set
+  nucleosome_max_sites: 2000     #   (one sequence at a time; time it on a few families first)
+  resample_block: 10000000       # bootstrap block size (bp)
+  resamples: 999999              # smallest possible p = 1 / (resamples + 1) = 1e-6
+  min_sites: 30                  # fewer sites in a set: not tested
+  fdr: 0.05
+  seed: 7
 
 # ---- Inverted repeats (step 05; report Q1, table02e/table02f, Figure 18) ---------------------------
 # EMBOSS einverted on every sample's peak windows, on a dinucleotide-preserving shuffle of each window (same

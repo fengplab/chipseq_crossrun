@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """Evidence that two motif families belong together, for the co-occupancy modules (step 05, motifs.family_modules).
 
-For every pair of families (A, B), four kinds of evidence, each on [0, 1]:
-  cooccupancy  genome-wide site co-occupancy: share of A's genome-wide sites overlapping a B site by at least
-               ceil(--overlap x the shorter width) bp, and B's in A; combined by the two-part rule of
-               bin/cooccupancy.py (containment when containment >= --containment and mutual >= --floor, else mutual).
-               cooccupancy_in_peaks (same rule on the sites in peak windows, work/scan/*.peaks.sites.bed.gz) is
-               reported only.
+For every pair of families (A, B), five kinds of evidence, each on [0, 1]:
+  cooccupancy  sharing --bin bp genome bins (default 1 kb). The genome is cut into fixed bins per chromosome
+               (0-based half-open [i x bin, (i + 1) x bin); the last bin is shorter); a site occupies the bin holding
+               its midpoint (start0 + end) // 2. obs(A in B) = share of A's occupied bins that B also occupies;
+               exp(A in B) = share of all bins B occupies (what independence gives: a family in a third of all bins
+               shares a third of anyone's bins); corrected = max(0, (obs - exp) / (1 - exp)). The two directions are
+               combined by the two-part rule of bin/cooccupancy.py (containment when containment >= --containment
+               and mutual >= --floor, else mutual). NA when either family occupies no bin.
+               cooccupancy_site_overlap (share of A's sites overlapping a B site by >= ceil(--overlap x the shorter
+               width) bp, same two-part rule; the earlier measure) and cooccupancy_in_peaks (that rule on the sites
+               in peak windows, work/scan/*.peaks.sites.bed.gz) are reported only.
+  censat       sharing CenSat intervals (--censat, BED 0-based half-open, non-overlapping records): the same
+               corrected two-part rule with the individual CenSat records (one array or region each) in place of
+               bins; exp = share of all CenSat records B occupies. A site counts in the record holding its midpoint.
+               NA when either family occupies fewer than --min-censat-intervals records, or without --censat.
   offset       a fixed distance between the two families' sites: for (up to --offset-max-sites, seeded) sites of the
                family with fewer sites (A), the distance from the site's start to the nearest start of a B site, kept
                when within --offset-window bp. Score = (share at the most frequent distance, +-1 bp, - e) / (1 - e),
@@ -23,7 +32,7 @@ For every pair of families (A, B), four kinds of evidence, each on [0, 1]:
                the two directions in work/motifs/tomtom_all_vs_all.tsv (no row: 0), as in the family clustering.
 combined = weighted mean of the available kinds (--weights; a missing kind drops out and the rest are renormalised).
 Resamples: the genome is cut into --block bp blocks; --resamples times, blocks are drawn with replacement and
-cooccupancy and offset are recomputed from the per-block counts (periodicity and motif are kept), giving one
+cooccupancy, censat and offset are recomputed (a bin or CenSat record belongs to the block holding its start) from the per-block counts (periodicity and motif are kept), giving one
 combined similarity per pair per resample (resample 0 = the data).
 Coordinates: FIMO --text start/stop are 1-based closed; sites are stored 0-based half-open [start - 1, stop).
 Writes PREFIX.pairs.tsv, PREFIX.resamples.tsv.gz, PREFIX.families.tsv (temporary names, renamed on success).
@@ -51,6 +60,9 @@ ap.add_argument("--tomtom", required=True, help="work/motifs/tomtom_all_vs_all.t
 ap.add_argument("--family-evalue", type=float, required=True)
 ap.add_argument("--spacing", nargs="*", default=[], help="spacing histograms (sample_id family_id spacing n)")
 ap.add_argument("--peak-sites", nargs="*", default=[], help="work/scan/*.peaks.sites.bed.gz (report only)")
+ap.add_argument("--censat", help="CenSat BED (work/annot/censat.class.bed); without it, no censat evidence")
+ap.add_argument("--bin", type=int, default=1000, help="bin size (bp) for co-occupancy")
+ap.add_argument("--min-censat-intervals", type=int, default=3)
 ap.add_argument("--overlap", type=float, default=0.5)
 ap.add_argument("--containment", type=float, default=0.85)
 ap.add_argument("--floor", type=float, default=0.5)
@@ -60,11 +72,11 @@ ap.add_argument("--min-offset-pairs", type=int, default=30)
 ap.add_argument("--min-spacings", type=int, default=30)
 ap.add_argument("--block", type=int, default=10_000_000)
 ap.add_argument("--resamples", type=int, default=100)
-ap.add_argument("--weights", default="periodicity=0.4,cooccupancy=0.2,motif=0.2,offset=0.2")
+ap.add_argument("--weights", default="periodicity=0.35,cooccupancy=0.2,censat=0.2,motif=0.15,offset=0.1")
 ap.add_argument("--seed", type=int, default=7)
 ap.add_argument("--out", required=True)
 a = ap.parse_args()
-KINDS = ("cooccupancy", "offset", "periodicity", "motif")
+KINDS = ("cooccupancy", "censat", "offset", "periodicity", "motif")
 
 
 def die(msg):
@@ -83,6 +95,8 @@ for part in a.weights.split(","):
     W[k.strip()] = float(v)
 if any(v < 0 for v in W.values()) or sum(W.values()) <= 0:
     die("--weights must be >= 0 with a positive sum")
+if a.bin < 1 or a.min_censat_intervals < 1:
+    die("--bin and --min-censat-intervals must be >= 1")
 for k in KINDS:
     W.setdefault(k, 0.0)
 
@@ -108,6 +122,41 @@ for c in chroms:                       # one shared axis; blocks never straddle 
     nb += (sizes[c] + a.block - 1) // a.block
 NB = nb
 
+# bins: global id = bins before the chromosome + local index; a bin belongs to the block holding its start
+bin_before, bins_per_blk, nbin = {}, np.zeros(NB), 0
+for c in chroms:
+    bin_before[c] = nbin
+    k = (sizes[c] + a.bin - 1) // a.bin
+    bins_per_blk += np.bincount(nblk_before[c] + (np.arange(k, dtype=np.int64) * a.bin) // a.block, minlength=NB)
+    nbin += k
+
+# CenSat records: global id per record; a record belongs to the block holding its start
+cen, cen_before, cen_per_blk, ncen = {}, {}, np.zeros(NB), 0
+if a.censat:
+    raw = defaultdict(list)
+    with (gzip.open(a.censat, "rt") if a.censat.endswith(".gz") else open(a.censat)) as fh:
+        for line in fh:
+            f = line.rstrip("\n").split("\t")
+            if len(f) < 3 or f[0].startswith(("#", "track", "browser")):
+                continue
+            c = alias.get(f[0], f[0])
+            if c in sizes:
+                raw[c].append((int(f[1]), int(f[2])))
+    n_ov = 0
+    for c in chroms:
+        v = sorted(raw.get(c, []))
+        n_ov += sum(v[i][0] < v[i - 1][1] for i in range(1, len(v)))
+        cen[c] = (np.asarray([x[0] for x in v], np.int64), np.asarray([x[1] for x in v], np.int64))
+        cen_before[c] = ncen
+        if v:
+            cen_per_blk += np.bincount(nblk_before[c] + cen[c][0] // a.block, minlength=NB)
+        ncen += len(v)
+    if n_ov:
+        die(f"{a.censat}: {n_ov} records overlap the previous one; the midpoint rule needs non-overlapping records")
+    if not ncen:
+        die(f"{a.censat}: no records on the kept chromosomes (check contig names against {a.sizes})")
+    log(f"CenSat: {ncen:,} records")
+
 
 fams, fimo_files = [], {}
 with open(a.families) as fh:
@@ -116,12 +165,32 @@ with open(a.families) as fh:
         fimo_files[r["family"]] = os.path.join(os.path.dirname(a.families), f"{r['family']}.{r['key']}.tsv.gz")
 if len(fams) < 2:
     die("fewer than 2 families: nothing to pair")
-sites, blocks = {}, {}
+sites, blocks, bins_of, cens_of = {}, {}, {}, {}
+
+
+def units(mids_by_chrom):
+    """Midpoints per chromosome (local, 0-based) -> occupied bins and CenSat records: (ids, blocks) each, unique."""
+    bi, bb, ci, cb = [], [], [], []
+    for c, m in mids_by_chrom.items():
+        m = np.asarray(m, np.int64)
+        lb = np.unique(m // a.bin)
+        bi.append(bin_before[c] + lb); bb.append(nblk_before[c] + (lb * a.bin) // a.block)
+        if c in cen and len(cen[c][0]):
+            j = np.searchsorted(cen[c][0], m, side="right") - 1          # last record starting at or before m
+            ok = j >= 0
+            ok[ok] &= m[ok] < cen[c][1][j[ok]]                            # ... that still contains m
+            lj = np.unique(j[ok])
+            ci.append(cen_before[c] + lj); cb.append(nblk_before[c] + cen[c][0][lj] // a.block)
+    cat = lambda x: np.concatenate(x) if x else np.zeros(0, np.int64)
+    return (cat(bi), cat(bb)), (cat(ci), cat(cb))
+
+
 for fam in fams:
     p = fimo_files[fam]
     if not os.path.exists(p):
         die(f"genome-wide FIMO output missing for {fam}: {p} (run bin/genome_fimo.sh)")
     st, en, bl = [], [], []
+    mids = defaultdict(list)
     with gzip.open(p, "rt") as fh:
         for line in fh:
             if line.startswith(("motif_id", "#")) or not line.strip():
@@ -134,13 +203,17 @@ for fam in fams:
             st.append(coff[c] + s0)
             en.append(coff[c] + int(f[4]))
             bl.append(nblk_before[c] + s0 // a.block)
+            mids[c].append((s0 + int(f[4])) // 2)                 # midpoint of [s0, stop), the site-table rule
     if st:
         arr = np.unique(np.stack([np.asarray(st, np.int64), np.asarray(en, np.int64), np.asarray(bl, np.int64)], 1), axis=0)
     else:
         arr = np.zeros((0, 3), np.int64)                        # unique (start, end): a palindrome counts once
     sites[fam] = (arr[:, 0].copy(), arr[:, 1].copy())
     blocks[fam] = arr[:, 2].copy()
-    log(f"{fam}: {len(arr):,} genome-wide sites")
+    (bi, bb), (ci, cb) = units(mids)
+    o = np.argsort(bi); bins_of[fam] = (bi[o], np.bincount(bb, minlength=NB).astype(float), bb[o])
+    o = np.argsort(ci); cens_of[fam] = (ci[o], np.bincount(cb, minlength=NB).astype(float), cb[o])
+    log(f"{fam}: {len(arr):,} genome-wide sites in {len(bi):,} bins" + (f", {len(ci):,} CenSat records" if a.censat else ""))
 width = {f: (int(np.median(sites[f][1] - sites[f][0])) if len(sites[f][0]) else 0) for f in fams}
 end_sorted = {f: np.sort(sites[f][1]) for f in fams}
 nsite_blk = {f: np.bincount(blocks[f], minlength=NB) for f in fams}
@@ -195,6 +268,27 @@ if a.peak_sites:
 
 
 # ---------------------------------------------------------------- per-pair genome evidence with per-block counts
+def shared_per_block(U, A, B):
+    """Per block: units (bins or CenSat records) occupied by both A and B."""
+    ia, _, ba = U[A]; ib = U[B][0]
+    if not len(ia) or not len(ib):
+        return np.zeros(NB)
+    j = np.minimum(np.searchsorted(ib, ia), len(ib) - 1)       # both sorted and unique
+    m = ib[j] == ia
+    return np.bincount(ba[m], minlength=NB).astype(float)
+
+
+def unit_cooc(U, A, B, both, tot_blk, w_blk, min_units):
+    """Corrected two-part rule on shared units, with block weights. Returns (score, rule, obs_ab, obs_ba, exp_ab, exp_ba)."""
+    na, nbb, nboth, ntot = float(U[A][1] @ w_blk), float(U[B][1] @ w_blk), float(both @ w_blk), float(tot_blk @ w_blk)
+    if na < min_units or nbb < min_units or ntot <= 0:
+        return None, None, float("nan"), float("nan"), float("nan"), float("nan")
+    oab, oba, eab, eba = nboth / na, nboth / nbb, nbb / ntot, na / ntot
+    corr = lambda o, e: max(0.0, (o - e) / (1 - e)) if e < 1 else 0.0
+    sc, rule = similarity(min(corr(oab, eab), corr(oba, eba)), max(corr(oab, eab), corr(oba, eba)), a.containment, a.floor)
+    return sc, rule, oab, oba, eab, eba
+
+
 def hits_per_block(A, B, k):
     """Per block: A's sites overlapping some B site by >= k bp (same rule as cooccupancy.frac_overlapping)."""
     a_s, a_e = sites[A]; b_s, b_e = sites[B]
@@ -259,6 +353,8 @@ for i, fa in enumerate(fams):
     for fb in fams[i + 1:]:
         k = max(1, math.ceil(a.overlap * min(width[fa] or 1, width[fb] or 1)))
         ha, hb = hits_per_block(fa, fb, k), hits_per_block(fb, fa, k)
+        bboth = shared_per_block(bins_of, fa, fb)
+        cboth = shared_per_block(cens_of, fa, fb) if a.censat else None
         A, B = (fa, fb) if len(sites[fa][0]) <= len(sites[fb][0]) else (fb, fa)
         off = offsets(A, B)
         pc = None
@@ -267,29 +363,35 @@ for i, fa in enumerate(fams):
             pc = max(0.0, float(np.corrcoef(x, y)[0, 1])) if x.std() > 0 and y.std() > 0 else 0.0
         e = emin.get((fa, fb), math.inf)
         ms = 1 - min(1.0, e / a.family_evalue) if math.isfinite(e) else 0.0
-        pairs.append(dict(fa=fa, fb=fb, k=k, ha=ha, hb=hb, A=A, off=off, period=pc, motif=ms, evalue=e))
+        pairs.append(dict(fa=fa, fb=fb, k=k, ha=ha, hb=hb, bboth=bboth, cboth=cboth, A=A, off=off, period=pc,
+                          motif=ms, evalue=e))
     if (i + 1) % 10 == 0:
         log(f"pairs: {i + 1}/{len(fams)} families done")
 
 
-def evidence(p, w_blk):
-    na, nbb = float(nsite_blk[p["fa"]] @ w_blk), float(nsite_blk[p["fb"]] @ w_blk)
-    co = co_rule = None
-    fab = fba = float("nan")
-    if na > 0 and nbb > 0:
-        fab, fba = float(p["ha"] @ w_blk) / na, float(p["hb"] @ w_blk) / nbb
-        co, co_rule = similarity(min(fab, fba), max(fab, fba), a.containment, a.floor)
+def evidence(p, w_blk, report=False):
+    co, co_rule, *bx = unit_cooc(bins_of, p["fa"], p["fb"], p["bboth"], bins_per_blk, w_blk, 1e-12)
+    cs, cs_rule, *cx = (unit_cooc(cens_of, p["fa"], p["fb"], p["cboth"], cen_per_blk, w_blk, a.min_censat_intervals)
+                        if a.censat else (None, None))
+    so = None
+    if report:                                                  # the earlier site-overlap measure, data only
+        na, nbb = float(nsite_blk[p["fa"]] @ w_blk), float(nsite_blk[p["fb"]] @ w_blk)
+        if na > 0 and nbb > 0:
+            fab, fba = float(p["ha"] @ w_blk) / na, float(p["hb"] @ w_blk) / nbb
+            so = similarity(min(fab, fba), max(fab, fba), a.containment, a.floor)[0]
     of, om, npairs = float("nan"), -1, 0
     if p["off"]:
         wb = w_blk[p["off"]["blocks"]][:, None]
         h = (wb * p["off"]["hist"]).sum(0); h0 = (wb * p["off"]["null"]).sum(0)
         npairs = int(h.sum())
         of, om = offset_score(h, h0)
-    ev = {"cooccupancy": co, "offset": None if math.isnan(of) else of, "periodicity": p["period"], "motif": p["motif"]}
+    ev = {"cooccupancy": co, "censat": cs, "offset": None if math.isnan(of) else of, "periodicity": p["period"],
+          "motif": p["motif"]}
     num = sum(W[k] * v for k, v in ev.items() if v is not None)
     den = sum(W[k] for k, v in ev.items() if v is not None)
     comb = num / den if den > 0 else float("nan")
-    return ev, comb, dict(frac_a_in_b=fab, frac_b_in_a=fba, rule=co_rule, offset_mode=om, offset_pairs=npairs,
+    return ev, comb, dict(bin_obs=bx, rule=co_rule, censat_rule=cs_rule, censat_obs=cx if a.censat else None,
+                          site_overlap=so, offset_mode=om, offset_pairs=npairs,
                           n_evidence=sum(v is not None for v in ev.values()))
 
 
@@ -301,14 +403,21 @@ def fmt(v):
 
 ones = np.ones(NB)
 with open(a.out + ".pairs.tsv.tmp", "w") as fh:
-    fh.write("family_a\tfamily_b\tcooccupancy\tcooccupancy_rule\tfrac_a_in_b\tfrac_b_in_a\tmin_overlap_bp\t"
+    fh.write("family_a\tfamily_b\tcooccupancy\tcooccupancy_rule\tbins_a\tbins_b\tbins_shared\tbin_obs_a_in_b\t"
+             "bin_exp_a_in_b\tbin_obs_b_in_a\tbin_exp_b_in_a\tcensat\tcensat_rule\tcensat_records_a\t"
+             "censat_records_b\tcensat_records_shared\tcooccupancy_site_overlap\tmin_overlap_bp\t"
              "cooccupancy_in_peaks\toffset\toffset_mode_bp\toffset_pairs\tperiodicity\tmotif\ttomtom_evalue\t"
              "n_evidence\tcombined\n")
     for p in pairs:
-        ev, comb, x = evidence(p, ones)
+        ev, comb, x = evidence(p, ones, report=True)
+        oab, oba, eab, eba = x["bin_obs"]
+        nca = ncb = ncs = None
+        if a.censat:
+            nca, ncb, ncs = len(cens_of[p["fa"]][0]), len(cens_of[p["fb"]][0]), int(p["cboth"].sum())
         fh.write("\t".join(fmt(v) for v in (
-            p["fa"], p["fb"], ev["cooccupancy"], x["rule"], x["frac_a_in_b"], x["frac_b_in_a"], p["k"],
-            inpk.get((p["fa"], p["fb"])), ev["offset"], x["offset_mode"] if x["offset_mode"] >= 0 else None,
+            p["fa"], p["fb"], ev["cooccupancy"], x["rule"], len(bins_of[p["fa"]][0]), len(bins_of[p["fb"]][0]),
+            int(p["bboth"].sum()), oab, eab, oba, eba, ev["censat"], x["censat_rule"], nca, ncb, ncs,
+            x["site_overlap"], p["k"], inpk.get((p["fa"], p["fb"])), ev["offset"], x["offset_mode"] if x["offset_mode"] >= 0 else None,
             x["offset_pairs"], ev["periodicity"], ev["motif"], p["evalue"] if math.isfinite(p["evalue"]) else None,
             x["n_evidence"], comb)) + "\n")
 pool = np.flatnonzero(np.ones(NB, bool))
@@ -319,10 +428,13 @@ with gzip.open(a.out + ".resamples.tsv.gz.tmp", "wt") as fh:
         for p in pairs:
             fh.write(f"{r}\t{p['fa']}\t{p['fb']}\t{fmt(evidence(p, w_blk)[1])}\n")
 with open(a.out + ".families.tsv.tmp", "w") as fh:
-    fh.write("family_id\tn_genome_sites\twidth\tn_spacings\tperiodicity_available\n")
+    fh.write("family_id\tn_genome_sites\tn_bins\tn_censat_records\twidth\tn_spacings\tperiodicity_available\n")
     for f in fams:
-        fh.write(f"{f}\t{len(sites[f][0])}\t{width[f]}\t{sum(spc[f].values())}\t{'TRUE' if f in hist else 'FALSE'}\n")
+        ncr = len(cens_of[f][0]) if a.censat else "NA"
+        fh.write(f"{f}\t{len(sites[f][0])}\t{len(bins_of[f][0])}\t{ncr}\t{width[f]}\t{sum(spc[f].values())}\t"
+                 f"{'TRUE' if f in hist else 'FALSE'}\n")
 for s in (".pairs.tsv", ".resamples.tsv.gz", ".families.tsv"):
     os.replace(a.out + s + ".tmp", a.out + s)
 log(f"{len(fams)} families, {len(pairs)} pairs, {a.resamples} resamples of {NB} blocks of {a.block:,} bp; "
+    f"bins of {a.bin:,} bp ({nbin:,}); CenSat records {ncen:,}{'' if a.censat else ' (no --censat: no censat evidence)'}; "
     f"periodicity for {len(hist)} families; weights {', '.join(f'{k}={W[k]:g}' for k in KINDS)}")

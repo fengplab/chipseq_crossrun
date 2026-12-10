@@ -136,7 +136,7 @@ setorder(FM, module_id, membership, family_id, na.last = TRUE)
 setcolorder(FM, c("family_id", "module_id", "membership", "module_size", "module_families", "affinity", "stability", "n_sites", "compared"))
 
 ## pairs (table02d) and module x module overlap
-P[, same_module := !is.na(mod_of[family_a]) & mod_of[family_a] == mod_of[family_b]]
+P[, same_module := !is.na(mod_of[family_a]) & !is.na(mod_of[family_b]) & mod_of[family_a] == mod_of[family_b]]   # a lone family: FALSE, not NA
 OV <- if (length(mods) >= 1) rbindlist(lapply(mods, function(x) rbindlist(lapply(mods, function(y) {
   a_ <- memb[[x]]; b_ <- memb[[y]]
   sim <- if (x == y) { v <- S[a_, a_]; mean(v[upper.tri(v)], na.rm = TRUE) } else mean(S[a_, b_], na.rm = TRUE)

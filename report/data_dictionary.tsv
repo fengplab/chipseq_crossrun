@@ -65,6 +65,29 @@ table04_known_motif_ranking	_table_	One row per known motif with any evidence: S
 table04b_known_by_tf_class	_table_	Known-motif evidence collapsed by TF structural class (or TF name when no class table was supplied).
 table04c_family_known_matches	_table_	Up to 5 best known-motif matches (Tomtom) for each motif family representative.
 table04d_sea_known_long	_table_	SEA result for every known motif reported as enriched in every sample.
+table08_dna_physics_background	_table_	DNA physical properties of each family's (or module's) genome-wide motif sites vs GC-matched random genome positions (step 23, comparison background).
+table08_dna_physics_background	unit_id	Family or co-occupancy module.
+table08_dna_physics_background	unit_type	family or module (a module pools its primary members' sites, each position once).
+table08_dna_physics_background	families	Families in the unit.
+table08_dna_physics_background	comparison	background (target vs GC-matched random positions) or bound (in-peak vs matched out-of-peak sites).
+table08_dna_physics_background	feature	core_* / window_*: DNAshapeR shape mean over the site / the window; nuc_occ_*: NuPoP occupancy; aww_period: 10-bp A/T periodicity; cpg_oe: CpG observed/expected.
+table08_dna_physics_background	n_target	Sites of the first set with this feature (target, or in_peak).
+table08_dna_physics_background	n_comparison	Sites of the second set with this feature (background, or out_matched).
+table08_dna_physics_background	blocks	Genome blocks holding a site of either set (the bootstrap units).
+table08_dna_physics_background	mean_target	Mean of the feature in the first set.
+table08_dna_physics_background	mean_comparison	Mean in the second set.
+table08_dna_physics_background	diff	mean_target - mean_comparison.
+table08_dna_physics_background	ci_low	2.5th percentile of the block-bootstrap differences.
+table08_dna_physics_background	ci_high	97.5th percentile.
+table08_dna_physics_background	smd	diff / pooled site-level SD.
+table08_dna_physics_background	cliffs_delta	P(first > second) - P(first < second), over sites.
+table08_dna_physics_background	p	Two-sided block-bootstrap p (centred bootstrap; a draw missing one set counts as extreme).
+table08_dna_physics_background	q	BH q within the comparison, separately for families and modules.
+table08_dna_physics_background	p_floor	Smallest possible p: 1 / (resamples + 1).
+table08_dna_physics_background	resamples	Bootstrap resamples.
+table08_dna_physics_background	status	tested, or why not (too few sites or blocks).
+table08b_dna_physics_bound	_table_	As table08_dna_physics_background for comparison bound: each family's in-peak sites vs its out-of-peak sites matched on CenSat class and GC (same columns).
+table08c_dna_physics_sets	_table_	Per family: FIMO rows, sites kept and in peaks, set sizes (target, background, in_peak, out_matched), candidates drawn and sites that could not be matched (shortfall).
 table05_all_regions	_table_	Every merged region (union of all samples' peaks) with recurrence, annotation and artifact flags.
 table05_recurrent_regions	_table_	The top-N merged regions ranked by number of samples, then number of distinct conditions.
 table05b_jaccard_matrix	_table_	Pairwise Jaccard similarity of samples' peak sets (square matrix).
@@ -268,6 +291,32 @@ table04d_sea_known_long	fp_pct	Percentage of control sequences with the motif.
 table04d_sea_known_long	enr_ratio	SEA enrichment ratio.
 table04d_sea_known_long	pvalue	SEA p-value.
 table04d_sea_known_long	qvalue	SEA q-value.
+table04e_module_tf_terms	_table_	TF term enrichment per co-occupancy module (step 11): TF classes/families (tf_class_table), GO biological processes and Reactome pathways (tf_gene_sets) of the TFs whose known motifs the module's families match (Tomtom E <= known_evalue), against all TFs of the known-motif databases.
+table04e_module_tf_terms	module_id	Co-occupancy module (primary members only); a family without a module is tested alone under its own ID.
+table04e_module_tf_terms	n_families	Families in the module.
+table04e_module_tf_terms	families	The module's families.
+table04e_module_tf_terms	source	Term source: JASPAR TF class, JASPAR TF family, GO BP or Reactome.
+table04e_module_tf_terms	term_id	Term identifier (GO ID, Reactome stable ID, or the class/family name).
+table04e_module_tf_terms	term_name	Term name.
+table04e_module_tf_terms	n_module_tfs	TF genes of the known motifs the module matches (each gene once).
+table04e_module_tf_terms	n_module_tfs_annotated	Those annotated by the source (the sample size of the test).
+table04e_module_tf_terms	n_universe	TF genes of all known motifs annotated by the source (the universe).
+table04e_module_tf_terms	n_term_tfs	Universe TF genes in the term (min_set_size..max_set_size).
+table04e_module_tf_terms	n_overlap	Module TF genes in the term.
+table04e_module_tf_terms	expected	n_module_tfs_annotated x n_term_tfs / n_universe.
+table04e_module_tf_terms	fold	n_overlap / expected.
+table04e_module_tf_terms	p	One-sided Fisher exact (hypergeometric upper tail) p-value.
+table04e_module_tf_terms	q	Benjamini-Hochberg q within the source, over all module x term tests of the source.
+table04e_module_tf_terms	genes	Module TF genes in the term.
+table04e_module_tf_terms	significant	q < motifs.tf_terms.fdr.
+table04f_module_tf_genes	_table_	The TF genes behind table04e: one row per module, family, matched known motif and gene.
+table04f_module_tf_genes	module_id	Module (primary membership) or the family itself when it has no module.
+table04f_module_tf_genes	family_id	Motif family.
+table04f_module_tf_genes	motif_id	Known motif matched by the family representative.
+table04f_module_tf_genes	alt_id	Known motif name.
+table04f_module_tf_genes	e_value	Tomtom E-value of the match.
+table04f_module_tf_genes	gene	TF gene symbol from the motif name (dimers split, upper case).
+table04f_module_tf_genes	sources	Term sources that annotate the gene (none = outside every universe).
 table05_all_regions	region_id	Merged-region identifier.
 table05_all_regions	n_samples	Number of samples with a peak in the region.
 table05_all_regions	samples	Comma-separated list of those samples.
@@ -639,9 +688,22 @@ table02h_dfam_universal	n_families	Families tested.
 table02h_dfam_universal	frac_families	n_families_matched / n_families.
 table02h_dfam_universal	universal	frac_families >= universal_frac.
 table02h_dfam_universal	families_matched	The matching families.
-table02d_family_modules	cooccupancy	Genome-wide site co-occupancy of the pair (method leiden): two-part rule of family_cooccupancy_overlap / _containment / _floor on the genome-wide sites.
+table02d_family_modules	cooccupancy	Shared-bin co-occupancy (method leiden): genome cut into motifs.family_modules.cooccupancy_bin bp bins (a site counts in the bin of its midpoint); per direction (observed - expected) / (1 - expected), floored at 0, expected = the other family's share of all bins; the two directions combined by the family_cooccupancy_containment / _floor rule. NA when a family occupies no bin.
 table02d_family_modules	cooccupancy_rule	mutual or containment: which part of the two-part rule set cooccupancy.
-table02d_family_modules	cooccupancy_in_peaks	The same rule on the sites in the peak windows (reported, not used).
+table02d_family_modules	bins_a	Bins occupied by family_a.
+table02d_family_modules	bins_b	Bins occupied by family_b.
+table02d_family_modules	bins_shared	Bins occupied by both.
+table02d_family_modules	bin_obs_a_in_b	Share of family_a's bins also occupied by family_b.
+table02d_family_modules	bin_exp_a_in_b	That share expected by chance: family_b's share of all bins.
+table02d_family_modules	bin_obs_b_in_a	Share of family_b's bins also occupied by family_a.
+table02d_family_modules	bin_exp_b_in_a	family_a's share of all bins.
+table02d_family_modules	censat	CenSat-record co-occupancy: the same corrected rule with individual CenSat records (one annotated array or region each) in place of bins; NA when either family occupies fewer than motifs.family_modules.min_censat_records records, or the CenSat weight is 0.
+table02d_family_modules	censat_rule	mutual or containment: which part of the two-part rule set censat.
+table02d_family_modules	censat_records_a	CenSat records holding a family_a site midpoint.
+table02d_family_modules	censat_records_b	CenSat records holding a family_b site midpoint.
+table02d_family_modules	censat_records_shared	CenSat records holding sites of both.
+table02d_family_modules	cooccupancy_site_overlap	The earlier measure, reported only: share of sites overlapping a site of the other family by min_overlap_bp, two-part rule.
+table02d_family_modules	cooccupancy_in_peaks	The site-overlap rule on the sites in the peak windows (reported, not used).
 table02d_family_modules	offset	Fixed-offset evidence: share of nearest-site distances at the most common distance (+-1 bp) above its share for randomly moved sites, scaled to [0, 1]; NA with too few distances.
 table02d_family_modules	offset_mode_bp	The most common distance between the two families' nearest sites (0 = same position).
 table02d_family_modules	offset_pairs	Nearest-site distances within offset_window.

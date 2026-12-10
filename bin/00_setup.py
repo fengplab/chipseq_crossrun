@@ -370,10 +370,14 @@ def main():
     if fmo.get("method", "leiden") not in ("leiden", "linkage"):
         die("motifs.family_modules.method must be leiden or linkage")
     wts = fmo.get("weights") or {}
-    bad_w = [k for k in wts if k not in ("periodicity", "cooccupancy", "motif", "offset")]
+    bad_w = [k for k in wts if k not in ("periodicity", "cooccupancy", "censat", "motif", "offset")]
     if bad_w or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 for v in wts.values()):
-        die(f"motifs.family_modules.weights: keys periodicity, cooccupancy, motif, offset with numbers >= 0 (got {wts})")
-    for key, lo, hi, dflt in (("offset_window", 10, 100000, 300), ("offset_max_sites", 100, 10 ** 8, 20000),
+        die(f"motifs.family_modules.weights: keys periodicity, cooccupancy, censat, motif, offset with numbers >= 0 (got {wts})")
+    if wts and "censat" not in wts:
+        warn("motifs.family_modules.weights has no censat key: the default 0.2 is added to your weights (set censat: 0 "
+             "to leave CenSat-record co-occupancy out)")
+    for key, lo, hi, dflt in (("cooccupancy_bin", 10, 10 ** 7, 1000), ("min_censat_records", 1, 10 ** 6, 3),
+                              ("offset_window", 10, 100000, 300), ("offset_max_sites", 100, 10 ** 8, 20000),
                               ("min_offset_pairs", 1, 10 ** 8, 30), ("min_spacings", 1, 10 ** 8, 30),
                               ("resample_block", 10 ** 5, 10 ** 9, 10 ** 7), ("resamples", 10, 10 ** 5, 100),
                               ("seed", 0, 2 ** 31 - 1, 7)):
@@ -405,6 +409,39 @@ def main():
             die(f"motifs.dfam_terms.{key} must be {'a whole number' if integer else 'a number'} in [{lo}, {hi}] (got {v!r})")
     if dtm.get("enabled", True) and not cfg.get("repeat_consensus_fasta"):
         warn("motifs.dfam_terms is on but repeat_consensus_fasta is not set: no Dfam term enrichment will be made")
+    ttm = mot.get("tf_terms") or {}
+    if not isinstance(ttm, dict):
+        die("motifs.tf_terms must be a block of settings")
+    for key, lo, hi, dflt, integer in (("min_set_size", 1, 10 ** 6, 10, True), ("max_set_size", 1, 10 ** 6, 500, True),
+                                       ("fdr", 1e-9, 1, 0.05, False)):
+        v = ttm.get(key, dflt)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or (integer and int(v) != v) or not lo <= v <= hi:
+            die(f"motifs.tf_terms.{key} must be {'a whole number' if integer else 'a number'} in [{lo}, {hi}] (got {v!r})")
+    if ttm.get("min_set_size", 10) > ttm.get("max_set_size", 500):
+        die("motifs.tf_terms.min_set_size must be <= max_set_size")
+    for key in ("tf_class_table", "tf_gene_sets"):
+        if cfg.get(key) and not os.path.isfile(cfg[key]):
+            die(f"{key} not found: {cfg[key]}")
+    if not cfg.get("tf_class_table") and not cfg.get("tf_gene_sets"):
+        warn("neither tf_class_table nor tf_gene_sets is set: no TF term enrichment (step 11, table04e)")
+    dpc = cfg.get("dna_physics") or {}
+    if not isinstance(dpc, dict):
+        die("dna_physics must be a block of settings")
+    if not isinstance(dpc.get("enabled", False), bool) or not isinstance(dpc.get("nucleosome", True), bool):
+        die("dna_physics.enabled and dna_physics.nucleosome must be true or false")
+    for key, lo, hi, dflt, integer in (("max_sites", 100, 10 ** 7, 20000, True), ("candidate_factor", 1, 1000, 10, True),
+                                       ("gc_bin", 0.001, 0.5, 0.02, False), ("window", 21, 10000, 147, True),
+                                       ("context", 147, 100000, 1001, True), ("resample_block", 10 ** 5, 10 ** 9, 10 ** 7, True),
+                                       ("resamples", 999, 10 ** 8, 999999, True), ("min_sites", 5, 10 ** 6, 30, True),
+                                       ("nucleosome_max_sites", 10, 10 ** 7, 2000, True), ("fdr", 1e-9, 1, 0.05, False),
+                                       ("seed", 0, 2 ** 31 - 1, 7, True)):
+        v = dpc.get(key, dflt)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or (integer and int(v) != v) or not lo <= v <= hi:
+            die(f"dna_physics.{key} must be {'a whole number' if integer else 'a number'} in [{lo}, {hi}] (got {v!r})")
+    if dpc.get("context", 1001) < dpc.get("window", 147):
+        die("dna_physics.context must be >= dna_physics.window")
+    if dpc.get("enabled", False) and not cfg.get("censat"):
+        die("dna_physics needs the censat annotation (out-of-peak sites are matched on CenSat class)")
     if bmod.get("model_classes", "censat") not in ("censat", "censat_repeatmasker"):
         die("binding_models.model_classes must be censat or censat_repeatmasker")
     dbs = cfg.get("known_motif_dbs") or []
@@ -519,8 +556,22 @@ def main():
         "SPACING_FLANK": "" if mot.get("spacing_flank") is None else mot.get("spacing_flank"),
         "GENOME_SITES": "1" if mot.get("genome_sites", True) else "",
         "FAMILY_MODULES_METHOD": (mot.get("family_modules") or {}).get("method", "leiden"),
-        "FM_WEIGHTS": ",".join(f"{k}={v}" for k, v in {**{"periodicity": 0.4, "cooccupancy": 0.2, "motif": 0.2, "offset": 0.2},
+        "FM_WEIGHTS": ",".join(f"{k}={v}" for k, v in {**{"periodicity": 0.35, "cooccupancy": 0.2, "censat": 0.2, "motif": 0.15, "offset": 0.1},
                                                     **((mot.get("family_modules") or {}).get("weights") or {})}.items()),
+        "FM_BIN": (mot.get("family_modules") or {}).get("cooccupancy_bin", 1000),
+        "FM_MIN_CENSAT_RECORDS": (mot.get("family_modules") or {}).get("min_censat_records", 3),
+        "DP_ENABLED": "true" if (cfg.get("dna_physics") or {}).get("enabled", False) else "false",
+        "DP_MAX_SITES": (cfg.get("dna_physics") or {}).get("max_sites", 20000),
+        "DP_CANDIDATE_FACTOR": (cfg.get("dna_physics") or {}).get("candidate_factor", 10),
+        "DP_GC_BIN": (cfg.get("dna_physics") or {}).get("gc_bin", 0.02),
+        "DP_WINDOW": (cfg.get("dna_physics") or {}).get("window", 147),
+        "DP_CONTEXT": (cfg.get("dna_physics") or {}).get("context", 1001),
+        "DP_BLOCK": (cfg.get("dna_physics") or {}).get("resample_block", 10000000),
+        "DP_RESAMPLES": (cfg.get("dna_physics") or {}).get("resamples", 999999),
+        "DP_MIN_SITES": (cfg.get("dna_physics") or {}).get("min_sites", 30),
+        "DP_NUCLEOSOME": "true" if (cfg.get("dna_physics") or {}).get("nucleosome", True) else "false",
+        "DP_NUC_MAX": (cfg.get("dna_physics") or {}).get("nucleosome_max_sites", 2000),
+        "DP_SEED": (cfg.get("dna_physics") or {}).get("seed", 7),
         "FM_OFFSET_WINDOW": (mot.get("family_modules") or {}).get("offset_window", 300),
         "FM_OFFSET_MAX_SITES": (mot.get("family_modules") or {}).get("offset_max_sites", 20000),
         "FM_MIN_OFFSET_PAIRS": (mot.get("family_modules") or {}).get("min_offset_pairs", 30),
