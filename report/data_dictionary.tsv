@@ -639,9 +639,22 @@ table02h_dfam_universal	n_families	Families tested.
 table02h_dfam_universal	frac_families	n_families_matched / n_families.
 table02h_dfam_universal	universal	frac_families >= universal_frac.
 table02h_dfam_universal	families_matched	The matching families.
-table02d_family_modules	cooccupancy	Genome-wide site co-occupancy of the pair (method leiden): two-part rule of family_cooccupancy_overlap / _containment / _floor on the genome-wide sites.
+table02d_family_modules	cooccupancy	Shared-bin co-occupancy (method leiden): genome cut into motifs.family_modules.cooccupancy_bin bp bins (a site counts in the bin of its midpoint); per direction (observed - expected) / (1 - expected), floored at 0, expected = the other family's share of all bins; the two directions combined by the family_cooccupancy_containment / _floor rule. NA when a family occupies no bin.
 table02d_family_modules	cooccupancy_rule	mutual or containment: which part of the two-part rule set cooccupancy.
-table02d_family_modules	cooccupancy_in_peaks	The same rule on the sites in the peak windows (reported, not used).
+table02d_family_modules	bins_a	Bins occupied by family_a.
+table02d_family_modules	bins_b	Bins occupied by family_b.
+table02d_family_modules	bins_shared	Bins occupied by both.
+table02d_family_modules	bin_obs_a_in_b	Share of family_a's bins also occupied by family_b.
+table02d_family_modules	bin_exp_a_in_b	That share expected by chance: family_b's share of all bins.
+table02d_family_modules	bin_obs_b_in_a	Share of family_b's bins also occupied by family_a.
+table02d_family_modules	bin_exp_b_in_a	family_a's share of all bins.
+table02d_family_modules	censat	CenSat-record co-occupancy: the same corrected rule with individual CenSat records (one annotated array or region each) in place of bins; NA when either family occupies fewer than motifs.family_modules.min_censat_records records, or the CenSat weight is 0.
+table02d_family_modules	censat_rule	mutual or containment: which part of the two-part rule set censat.
+table02d_family_modules	censat_records_a	CenSat records holding a family_a site midpoint.
+table02d_family_modules	censat_records_b	CenSat records holding a family_b site midpoint.
+table02d_family_modules	censat_records_shared	CenSat records holding sites of both.
+table02d_family_modules	cooccupancy_site_overlap	The earlier measure, reported only: share of sites overlapping a site of the other family by min_overlap_bp, two-part rule.
+table02d_family_modules	cooccupancy_in_peaks	The site-overlap rule on the sites in the peak windows (reported, not used).
 table02d_family_modules	offset	Fixed-offset evidence: share of nearest-site distances at the most common distance (+-1 bp) above its share for randomly moved sites, scaled to [0, 1]; NA with too few distances.
 table02d_family_modules	offset_mode_bp	The most common distance between the two families' nearest sites (0 = same position).
 table02d_family_modules	offset_pairs	Nearest-site distances within offset_window.

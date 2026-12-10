@@ -244,8 +244,9 @@ fi
 
 # Co-occupancy modules of the final families (motifs.family_cooccupancy_mode: modules): families are grouped, never
 # merged. motifs.family_modules.method:
-#   leiden   (default) combined evidence per pair (bin/module_evidence.py: genome-wide site co-occupancy, fixed offset
-#            between sites, wide-window spacing periodicity, Tomtom similarity), Leiden at the most stable resolution
+#   leiden   (default) combined evidence per pair (bin/module_evidence.py: shared 1-kb bins and shared CenSat records,
+#            each corrected for chance sharing, fixed offset between sites, wide-window spacing periodicity, Tomtom
+#            similarity), Leiden at the most stable resolution
 #            over genome-block resamples, secondary memberships (R/module_cluster.R)
 #   linkage  the earlier rule: site co-occupancy in the peak windows, average linkage cut at family_cooccupancy_min
 MODS="$WORK/motifs/family_modules.tsv"
@@ -264,9 +265,16 @@ if [[ "$FAMILY_COOCC_MODE" == "modules" && "${FAMILY_MODULES_METHOD:-leiden}" ==
         for f in "$WORK"/scan/*.peaks.spacing.tsv; do [[ -s "$f" ]] && spc+=("$f"); done
     fi
     EV="$WORK/motifs/module_evidence"
-    stamp="$(md5sum < "$WORK/bins/fimo/families.tsv" | cut -c1-12);$(cat ${spc[@]+"${spc[@]}"} /dev/null | md5sum | cut -c1-12);$(md5sum < "$WORK/motifs/tomtom_all_vs_all.tsv" | cut -c1-12);$(md5sum < "$FEAT" | cut -c1-12);$FM_WEIGHTS;$FM_OFFSET_WINDOW;$FM_OFFSET_MAX_SITES;$FM_MIN_OFFSET_PAIRS;$FM_MIN_SPACINGS;$FM_BLOCK;$FM_RESAMPLES;$FM_SEED;$FAMILY_COOCC_OVERLAP;$FAMILY_COOCC_CONTAINMENT;$FAMILY_COOCC_FLOOR;$FAMILY_EVALUE;$HOST_EXCLUDE;$(cat "$ROOT/bin/module_evidence.py" "$ROOT/bin/cooccupancy.py" | md5sum | cut -c1-12)"
+    cen_args=()
+    if [[ ",$FM_WEIGHTS," == *",censat=0,"* || ",$FM_WEIGHTS," == *",censat=0.0,"* ]]; then
+        log "module evidence: CenSat weight 0: no CenSat-record evidence"
+    else
+        [[ -s "$WORK/annot/censat.class.bed" ]] || { log "ERROR: $WORK/annot/censat.class.bed missing (step 01), needed for the CenSat module evidence (motifs.family_modules.weights.censat > 0)"; exit 1; }
+        cen_args=(--censat "$WORK/annot/censat.class.bed" --min-censat-intervals "$FM_MIN_CENSAT_RECORDS")
+    fi
+    stamp="$(md5sum < "$WORK/bins/fimo/families.tsv" | cut -c1-12);$(cat ${spc[@]+"${spc[@]}"} /dev/null | md5sum | cut -c1-12);$(md5sum < "$WORK/motifs/tomtom_all_vs_all.tsv" | cut -c1-12);$(md5sum < "$FEAT" | cut -c1-12);$FM_WEIGHTS;$FM_BIN;$FM_MIN_CENSAT_RECORDS;$(cat ${cen_args[@]+"$WORK/annot/censat.class.bed"} /dev/null | md5sum | cut -c1-12);$FM_OFFSET_WINDOW;$FM_OFFSET_MAX_SITES;$FM_MIN_OFFSET_PAIRS;$FM_MIN_SPACINGS;$FM_BLOCK;$FM_RESAMPLES;$FM_SEED;$FAMILY_COOCC_OVERLAP;$FAMILY_COOCC_CONTAINMENT;$FAMILY_COOCC_FLOOR;$FAMILY_EVALUE;$HOST_EXCLUDE;$(cat "$ROOT/bin/module_evidence.py" "$ROOT/bin/cooccupancy.py" | md5sum | cut -c1-12)"
     if [[ ! -s "$EV.pairs.tsv" || ! -f "$EV.stamp" || "$(cat "$EV.stamp")" != "$stamp" ]]; then
-        log "module evidence: genome-wide co-occupancy, fixed offset (window $FM_OFFSET_WINDOW bp), periodicity (${#spc[@]} spacing files), Tomtom; $FM_RESAMPLES resamples of $FM_BLOCK bp blocks; weights $FM_WEIGHTS"
+        log "module evidence: shared $FM_BIN-bp bins${cen_args[@]+ and CenSat records}, fixed offset (window $FM_OFFSET_WINDOW bp), periodicity (${#spc[@]} spacing files), Tomtom; $FM_RESAMPLES resamples of $FM_BLOCK bp blocks; weights $FM_WEIGHTS"
         # shellcheck disable=SC2086
         python3 "$ROOT/bin/module_evidence.py" --families "$WORK/bins/fimo/families.tsv" --sizes "$WORK/annot/genome.sizes" \
             --alias "$WORK/annot/chrom_alias.tsv" --exclude $HOST_EXCLUDE --features "$FEAT" \
@@ -274,7 +282,8 @@ if [[ "$FAMILY_COOCC_MODE" == "modules" && "${FAMILY_MODULES_METHOD:-leiden}" ==
             --peak-sites ${site_files[@]+"${site_files[@]}"} --overlap "$FAMILY_COOCC_OVERLAP" --containment "$FAMILY_COOCC_CONTAINMENT" \
             --floor "$FAMILY_COOCC_FLOOR" --offset-window "$FM_OFFSET_WINDOW" --offset-max-sites "$FM_OFFSET_MAX_SITES" \
             --min-offset-pairs "$FM_MIN_OFFSET_PAIRS" --min-spacings "$FM_MIN_SPACINGS" --block "$FM_BLOCK" \
-            --resamples "$FM_RESAMPLES" --weights "$FM_WEIGHTS" --seed "$FM_SEED" --out "$EV"
+            --resamples "$FM_RESAMPLES" --weights "$FM_WEIGHTS" --seed "$FM_SEED" --bin "$FM_BIN" \
+            ${cen_args[@]+"${cen_args[@]}"} --out "$EV"
         printf "%s\n" "$stamp" > "$EV.stamp"
     else
         log "module evidence: reusing $EV.*"

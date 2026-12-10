@@ -370,10 +370,14 @@ def main():
     if fmo.get("method", "leiden") not in ("leiden", "linkage"):
         die("motifs.family_modules.method must be leiden or linkage")
     wts = fmo.get("weights") or {}
-    bad_w = [k for k in wts if k not in ("periodicity", "cooccupancy", "motif", "offset")]
+    bad_w = [k for k in wts if k not in ("periodicity", "cooccupancy", "censat", "motif", "offset")]
     if bad_w or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 for v in wts.values()):
-        die(f"motifs.family_modules.weights: keys periodicity, cooccupancy, motif, offset with numbers >= 0 (got {wts})")
-    for key, lo, hi, dflt in (("offset_window", 10, 100000, 300), ("offset_max_sites", 100, 10 ** 8, 20000),
+        die(f"motifs.family_modules.weights: keys periodicity, cooccupancy, censat, motif, offset with numbers >= 0 (got {wts})")
+    if wts and "censat" not in wts:
+        warn("motifs.family_modules.weights has no censat key: the default 0.2 is added to your weights (set censat: 0 "
+             "to leave CenSat-record co-occupancy out)")
+    for key, lo, hi, dflt in (("cooccupancy_bin", 10, 10 ** 7, 1000), ("min_censat_records", 1, 10 ** 6, 3),
+                              ("offset_window", 10, 100000, 300), ("offset_max_sites", 100, 10 ** 8, 20000),
                               ("min_offset_pairs", 1, 10 ** 8, 30), ("min_spacings", 1, 10 ** 8, 30),
                               ("resample_block", 10 ** 5, 10 ** 9, 10 ** 7), ("resamples", 10, 10 ** 5, 100),
                               ("seed", 0, 2 ** 31 - 1, 7)):
@@ -519,8 +523,10 @@ def main():
         "SPACING_FLANK": "" if mot.get("spacing_flank") is None else mot.get("spacing_flank"),
         "GENOME_SITES": "1" if mot.get("genome_sites", True) else "",
         "FAMILY_MODULES_METHOD": (mot.get("family_modules") or {}).get("method", "leiden"),
-        "FM_WEIGHTS": ",".join(f"{k}={v}" for k, v in {**{"periodicity": 0.4, "cooccupancy": 0.2, "motif": 0.2, "offset": 0.2},
+        "FM_WEIGHTS": ",".join(f"{k}={v}" for k, v in {**{"periodicity": 0.35, "cooccupancy": 0.2, "censat": 0.2, "motif": 0.15, "offset": 0.1},
                                                     **((mot.get("family_modules") or {}).get("weights") or {})}.items()),
+        "FM_BIN": (mot.get("family_modules") or {}).get("cooccupancy_bin", 1000),
+        "FM_MIN_CENSAT_RECORDS": (mot.get("family_modules") or {}).get("min_censat_records", 3),
         "FM_OFFSET_WINDOW": (mot.get("family_modules") or {}).get("offset_window", 300),
         "FM_OFFSET_MAX_SITES": (mot.get("family_modules") or {}).get("offset_max_sites", 20000),
         "FM_MIN_OFFSET_PAIRS": (mot.get("family_modules") or {}).get("min_offset_pairs", 30),

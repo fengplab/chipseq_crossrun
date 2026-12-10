@@ -476,14 +476,21 @@ log says so and the least-bad one is recommended.
   - per pair (`bin/module_evidence.py`, `table02d`), each on [0, 1]:
     - `periodicity`: correlation of the two families' spacing histograms from the wide-window scan
       (`spacing_flank`): families from the same tandem repeat share its period;
-    - `cooccupancy`: the co-occupancy rule below, on the genome-wide sites (the in-peak value is reported too);
+    - `cooccupancy`: sharing `cooccupancy_bin` (1 kb) genome bins, a site counting in the bin of its midpoint.
+      Per direction, (observed − expected) / (1 − expected), floored at 0, where expected is the other family's
+      share of all bins (a family in a third of all bins shares a third of anyone's bins by chance); the two
+      directions are combined by the containment / floor rule below. The earlier site-overlap measure and its
+      in-peak value are reported only;
+    - `censat`: the same corrected rule on individual CenSat records (each annotated array or region) instead of
+      bins: two families in the same arrays. NA for a family in fewer than `min_censat_records` (3) records;
     - `offset`: one fixed distance between the families' nearest sites (within `offset_window`, 300 bp), above
       what the same sites moved at random give: the same repeat read in another frame;
     - `motif`: Tomtom similarity of the representatives, 1 − min(1, E / `family_evalue`);
-  - `combined` = weighted mean of the kinds a pair has (`weights`; default periodicity 0.4, the others 0.2);
+  - `combined` = weighted mean of the kinds a pair has (`weights`; default periodicity 0.35, co-occupancy 0.2,
+    CenSat 0.2, motif 0.15, offset 0.1);
   - Leiden communities (modularity) of the graph of pairs with `combined` ≥ `min_edge`, at the resolution in
     `resolutions` whose partition changes least (mean adjusted Rand index) when the genome is resampled in
-    `resample_block` blocks (`resamples` times; co-occupancy and offset recomputed). Partitions with one community or
+    `resample_block` blocks (`resamples` times; co-occupancy, CenSat and offset recomputed). Partitions with one community or
     every family alone do not count. `resolution` fixes it instead;
   - a family is also a secondary member of another module when its mean similarity to that module is ≥
     `secondary_frac` (0.8) × its mean similarity to its own module; secondary memberships also enter the Dfam

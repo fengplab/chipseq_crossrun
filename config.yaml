@@ -159,10 +159,14 @@ motifs:
     method: leiden               # leiden: combined evidence, Leiden at the most stable resolution | linkage: the earlier
                                  #   rule (peak-window co-occupancy, average linkage cut at family_cooccupancy_min)
     weights:                     # combined similarity = weighted mean of the evidence each pair has (missing kinds drop out)
-      periodicity: 0.4           # correlation of the wide-window spacing histograms (needs spacing_flank; else standard)
-      cooccupancy: 0.2           # genome-wide site co-occupancy (family_cooccupancy_overlap / _containment / _floor rule)
-      motif: 0.2                 # Tomtom: 1 - min(1, E / family_evalue) between the family representatives
-      offset: 0.2                # one fixed distance between the families' nearest sites (same repeat, another frame)
+      periodicity: 0.35          # correlation of the wide-window spacing histograms (needs spacing_flank; else standard)
+      cooccupancy: 0.2           # sharing cooccupancy_bin-bp genome bins, corrected for chance sharing
+                                 #   ((observed - expected) / (1 - expected); family_cooccupancy_containment / _floor rule)
+      censat: 0.2                # sharing individual CenSat records (arrays), same correction; 0 = leave out
+      motif: 0.15                # Tomtom: 1 - min(1, E / family_evalue) between the family representatives
+      offset: 0.1                # one fixed distance between the families' nearest sites (same repeat, another frame)
+    cooccupancy_bin: 1000        # bin size (bp) for the co-occupancy evidence; a site counts in the bin of its midpoint
+    min_censat_records: 3        # a family in fewer CenSat records: no CenSat evidence for its pairs
     offset_window: 300           # nearest-site distances counted up to this many bp
     offset_max_sites: 20000      # sites sampled (seeded) per pair for the offset
     min_offset_pairs: 30         # fewer distances: no offset evidence for the pair
