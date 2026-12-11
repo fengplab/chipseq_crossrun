@@ -5,7 +5,7 @@
 ##         known-motif databases), work/motifs/family_modules.tsv (step 05; optional), tf_class_table (optional),
 ##         tf_gene_sets (optional; bin/fetch_tf_gene_sets.py)
 ## Tables:  table04e_module_tf_terms, table04f_module_tf_genes
-## Figure:  fig20_module_tf_terms
+## Figure:  fig04c_module_tf_terms
 here <- dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE)))
 source(file.path(here, "utils.R"))
 source(file.path(here, "tf_terms.R"))
@@ -16,7 +16,7 @@ tt <- mc$tf_terms %||% list()
 min_set <- as.integer(tt[["min_set_size"]] %||% 10)
 max_set <- as.integer(tt[["max_set_size"]] %||% 500)
 fdr <- as.numeric(tt[["fdr"]] %||% 0.05)
-clear_figures(cfg, "^fig20_module_tf_terms\\.")
+clear_figures(cfg, "^fig04c_module_tf_terms\\.")
 for (n in c("table04e_module_tf_terms", "table04f_module_tf_genes")) unlink(file.path(cfg$tables, paste0(n, ".tsv")))
 
 kidx <- rd(file.path(cfg$work, "known", "known_motif_index.tsv"))
@@ -99,8 +99,8 @@ p20 <- ggplot(pd, aes(module_id, lab)) +
        subtitle = sprintf("Tomtom E <= %g; one-sided Fisher test against the TFs of the motif databases;\nBH within each source", ke)) +
   theme_minimal(base_size = 9) + theme(axis.text.x = element_text(angle = 45, hjust = 1), strip.text.y = element_text(angle = 0),
                                        panel.grid.minor = element_blank(), plot.title.position = "plot")
-save_plot(p20, cfg, "fig20_module_tf_terms", max(6, 4 + 0.35 * nlevels(pd$module_id)), max(4, 2 + 0.18 * nlevels(pd$lab)))
-fig_note(cfg, "fig20_module_tf_terms",
+save_plot(p20, cfg, "fig04c_module_tf_terms", max(6, 4 + 0.35 * nlevels(pd$module_id)), max(4, 2 + 0.18 * nlevels(pd$lab)))
+fig_note(cfg, "fig04c_module_tf_terms",
          sprintf("%d modules x %d terms shown (%s); universe %d TF genes from the known-motif databases.",
                  nlevels(pd$module_id), nlevels(pd$lab),
                  if (res[significant == TRUE, .N]) "terms significant in at least one module" else "no term significant: the 3 smallest p per source",

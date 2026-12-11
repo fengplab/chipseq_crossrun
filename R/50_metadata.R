@@ -2,9 +2,9 @@
 ## Q5: Does sample metadata (virus, cell type, time, cGAS construct, ...) relate to peak load,
 ## annotation, repeat enrichment, motif content or known-motif (homologous binding site) enrichment?
 ## Run/batch IDs are never used as model terms or plot keys.
-## Tables:  table06_sample_features, table06e_sample_clusters
-## Figures: fig16_pca_by_metadata
-## (Covariate effects on binding are estimated by the binding models, step 17.)
+## Tables:  table07a_sample_features, table07b_sample_clusters
+## Figures: fig07a_pca_by_metadata
+## (Covariate effects on binding are estimated by the binding models, steps 18-21.)
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
 cfg <- args_config()
 unlink(file.path(cfg$tables, "table06b_confounding.tsv"))   # superseded by table06b_covariate_associations
@@ -64,7 +64,7 @@ if (nrow(homer)) {
 }
 
 min_obs <- cfg$repeats$min_observed %||% 5
-t3 <- rd(file.path(cfg$tables, "table03_repeat_enrichment.tsv"))
+t3 <- rd(file.path(cfg$tables, "table03a_repeat_enrichment.tsv"))
 if (!is.null(t3)) {
   keep <- t3[, .(mx = max(observed)), by = .(feature_set, label)][mx >= min_obs]
   t3k <- merge(t3, keep[, .(feature_set, label)], by = c("feature_set", "label"))
@@ -74,7 +74,7 @@ if (!is.null(t3)) {
                                      if (u$feature_set[i] == "censat") "Centromeric/satellite enrichment" else "RepeatMasker enrichment")
   feat$repeats <- dcast(t3k, sample_id ~ f, value.var = "log2_oe")
 }
-pv <- rd(file.path(cfg$tables, "table02_motif_prevalence.tsv"))
+pv <- rd(file.path(cfg$tables, "table02c_motif_prevalence.tsv"))
 if (!is.null(pv)) {
   ## families enter the models if detected anywhere OR found de novo in >= q5_min_denovo_samples samples,
   ## keeping the most variable (q5_max_motif_features) so a few samples are not swamped by features
@@ -102,7 +102,7 @@ FL <- unique(rbindlist(FL), by = "feature")
 meta <- S[, c("sample_id", unique(c(sv, cat_v, num_v, tv))), with = FALSE]
 meta[, log10_depth := S$log10_depth]
 X <- merge(meta, FM, by = "sample_id")
-wt(X, cfg, "table06_sample_features")
+wt(X, cfg, "table07a_sample_features")
 fcols <- setdiff(names(FM), "sample_id")
 fcols <- fcols[vapply(fcols, function(v) { x <- X[[v]]; sum(!is.na(x)) >= 3 && isTRUE(sd(x, na.rm = TRUE) > 0) }, logical(1))]
 flab <- function(f) { l <- FL$feature_label[match(f, FL$feature)]; ifelse(is.na(l), f, l) }
@@ -113,7 +113,7 @@ active_covs <- active_covs[vapply(active_covs, function(v) uniqueN(na.omit(X[[v]
 
 ## Earlier versions also wrote per-feature linear models (table06_metadata_effects, Figure 14), linear time-course trends
 ## (table06c/06d, Figure 15), detection tests (table07), PERMANOVA (table07b) and covariate associations (table06b).
-## They were replaced by the binding models (step 17); remove their outputs from earlier runs.
+## They were replaced by the binding models (steps 18-21); remove their outputs from earlier runs.
 for (t in c("table06_metadata_effects", "table06b_covariate_associations", "table06c_timecourse_trends",
             "table06d_timecourse_series_differences", "table07_motif_detection_vs_metadata", "table07b_permanova"))
   unlink(file.path(cfg$tables, paste0(t, ".tsv")))
@@ -160,7 +160,7 @@ if (length(allc) >= 2 && nrow(X) >= 3 && requireNamespace("patchwork", quietly =
   sc[, silhouette := sil_width(cl)[match(sample_id, names(cl))]]
   ctab <- merge(sc[, .(sample_id, cluster, silhouette, PC1, PC2)], X[, c("sample_id", active_covs), with = FALSE], by = "sample_id")
   ctab[, n_clusters := kbest][, mean_silhouette := max(sw)]
-  wt(ctab[order(cluster, sample_id)], cfg, "table06e_sample_clusters")
+  wt(ctab[order(cluster, sample_id)], cfg, "table07b_sample_clusters")
   cv_assoc <- vapply(intersect(active_covs, cat_v), function(v) {
     tb <- table(ctab$cluster, ctab[[v]]); kk <- min(dim(tb)) - 1
     if (kk < 1) return(NA_real_)
@@ -180,8 +180,8 @@ if (length(allc) >= 2 && nrow(X) >= 3 && requireNamespace("patchwork", quietly =
     else p + geom_point(aes(colour = factor(.data[[v]]), shape = factor(.data[[v]])), size = 2.5) + labs(colour = NULL, shape = NULL)
   })
   pp <- patchwork::wrap_plots(c(list(p_cl), plots), ncol = 2)
-  save_plot(pp, cfg, "fig16_pca_by_metadata", 12, 4.5 * ceiling((length(plots) + 1) / 2))
-  fig_note(cfg, "fig16_pca_by_metadata", sprintf("PCA of %d scaled sample features (%s). First panel: %d clusters (mean silhouette %.2f; k tested 2-%d). Agreement of clusters with covariates (Cramer's V): %s.",
+  save_plot(pp, cfg, "fig07a_pca_by_metadata", 12, 4.5 * ceiling((length(plots) + 1) / 2))
+  fig_note(cfg, "fig07a_pca_by_metadata", sprintf("PCA of %d scaled sample features (%s). First panel: %d clusters (mean silhouette %.2f; k tested 2-%d). Agreement of clusters with covariates (Cramer's V): %s.",
            ncol(m), paste(names(blocks), collapse = ", "), kbest, max(sw), max(ks),
            if (length(cv_assoc)) paste(sprintf("%s %.2f", vapply(names(cv_assoc), cov_lab, ""), cv_assoc), collapse = ", ") else "none"))
 }

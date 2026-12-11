@@ -1,10 +1,10 @@
 #!/usr/bin/env Rscript
 ## Q2: Do peaks fall on known repeats / centromeric satellites more than expected?
-## Tables:  table03_repeat_enrichment (long), table03_log2oe_<featureset> (wide),
-##          table03b_censat_by_chromosome, table03c_repeat_enrichment_vs_universe,
-##          table03d_reads_in_repeats (if step 07 ran)
-## Figures: fig04_log2oe_<featureset>_heatmap, fig05_censat_composition, fig06_censat_by_chromosome,
-##          fig07_reads_in_repeats_heatmap
+## Tables:  table03a_repeat_enrichment (long), table03b_log2oe_censat and table03c_log2oe_repeatmasker (wide),
+##          table03d_censat_by_chromosome, table03e_repeat_enrichment_vs_universe,
+##          table03f_reads_in_repeats (if step 07 ran)
+## Figures: fig03a_log2oe_<featureset>_heatmap, fig03b_censat_composition, fig03c_censat_by_chromosome,
+##          fig03d_reads_in_repeats_heatmap
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
 suppressPackageStartupMessages(library(pheatmap))
 cfg <- args_config()
@@ -39,7 +39,7 @@ settings <- rd(file.path(cfg$work, "repeats", "null_settings.tsv"), header = FAL
 if (!is.null(settings)) for (i in seq_len(nrow(settings))) t3[, (paste0("null_", settings$V1[i])) := settings$V2[i]]
 t3[, label_name := pretty_label(feature_set, label)]
 setorder(t3, feature_set, label, sample_id)
-wt(t3, cfg, "table03_repeat_enrichment")
+wt(t3, cfg, "table03a_repeat_enrichment")
 
 min_obs <- rc$min_observed %||% 5
 for (fs in unique(t3$feature_set)) {
@@ -50,7 +50,7 @@ for (fs in unique(t3$feature_set)) {
   dd <- d[label %in% cand][, `:=`(p_any = pmin(p_enrich, p_deplete), is_sig = q_enrich < 0.05 | q_deplete < 0.05)]
   keep <- select_heatmap_rows(dd, "label", "sample_id", "p_any", "is_sig", 5)
   w <- dcast(d[label %in% c(keep, "ANY")], label ~ sample_id, value.var = "log2_oe")
-  wt(w, cfg, paste0("table03_log2oe_", fs))
+  wt(w, cfg, c(censat = "table03b_log2oe_censat", repeatmasker = "table03c_log2oe_repeatmasker")[[fs]])
   m <- as.matrix(w[label != "ANY", -1]); rownames(m) <- w[label != "ANY", label]
   if (nrow(m) < 1 || ncol(m) < 1) next
   raw_rows <- rownames(m)
@@ -75,15 +75,15 @@ for (fs in unique(t3$feature_set)) {
   body_w <- fig_w - side_w; body_h <- max(1.2, 0.22 * nrow(m))
   fig_h <- body_h + text_in(short_id(colnames(m)), 8) + 0.17 * length(ann_c) + 1.5    # + title, dendrogram, margins
   sz <- c(fig_w = fig_w, fig_h = fig_h, body_w = body_w, body_h = body_h)
-  if (!all(is.finite(sz)) || any(sz <= 0)) stop("fig04 ", fs, ": could not size the heatmap (", paste(names(sz), signif(sz, 3), sep = "=", collapse = ", "), ")")
+  if (!all(is.finite(sz)) || any(sz <= 0)) stop("fig03a ", fs, ": could not size the heatmap (", paste(names(sz), signif(sz, 3), sep = "=", collapse = ", "), ")")
   save_pheatmap(function() pheatmap(m, cluster_rows = nrow(m) > 2, cluster_cols = ncol(m) > 2,
                                     breaks = seq(-lim, lim, length.out = 51),
                                     color = colorRampPalette(c("#2a78d6", "#f0efec", "#e34948"))(50),
                                     display_numbers = star, annotation_col = ann_c, labels_col = short_id(colnames(m)),
                                     cellwidth = body_w * 72 / ncol(m), cellheight = body_h * 72 / nrow(m),
                                     fontsize = 8, main = ttl),
-                cfg, paste0("fig04_log2oe_", fs, "_heatmap"), width = fig_w, height = fig_h)
-  fig_note(cfg, paste0("fig04_log2oe_", fs, "_heatmap"),
+                cfg, paste0("fig03a_log2oe_", fs, "_heatmap"), width = fig_w, height = fig_h)
+  fig_note(cfg, paste0("fig03a_log2oe_", fs, "_heatmap"),
            sprintf("%d classes: for each sample, every class enriched or depleted with q < 0.05, or the 5 with the smallest p-values when fewer are significant (classes with >= %d peaks in at least one sample).", nrow(m), min_obs))
 }
 
@@ -111,8 +111,8 @@ if (nrow(cs)) {
     labs(x = NULL, y = "% of peaks", fill = NULL, title = "Peaks in centromeric / satellite (CenSat) classes") +
     theme_x() + theme(axis.text.x = element_text(angle = 45, hjust = 1),
                       plot.margin = margin(6, 12, 6, max(6, first_run - 0.5 * (w5 * 72 - 60) / length(xl))))
-  save_plot(p5, cfg, "fig05_censat_composition", w5, h5)
-  fig_note(cfg, "fig05_censat_composition", sprintf("The %d CenSat classes with the most peaks overall are shown individually; the rest are pooled as 'Other'.", length(topl)))
+  save_plot(p5, cfg, "fig03b_censat_composition", w5, h5)
+  fig_note(cfg, "fig03b_censat_composition", sprintf("The %d CenSat classes with the most peaks overall are shown individually; the rest are pooled as 'Other'.", length(topl)))
 
   pl <- rbindlist(lapply(list.files(file.path(cfg$work, "repeats"), "\\.censat\\.peak_labels\\.tsv$", full.names = TRUE),
                          function(f) { d <- fread(f, header = FALSE, col.names = c("peak_id", "chrom", "label"))
@@ -124,7 +124,7 @@ if (nrow(cs)) {
     bych[, pct_of_class_peaks := 100 * n_peaks / sum(n_peaks), by = label]
     chr_order <- unique(bych$chrom)[order(suppressWarnings(as.numeric(sub("^chr", "", unique(bych$chrom)))), unique(bych$chrom))]
     setorder(bych, label, -n_peaks)
-    wt(bych[, .(chrom, label, censat_class, n_peaks, n_samples, pct_of_class_peaks)], cfg, "table03b_censat_by_chromosome")
+    wt(bych[, .(chrom, label, censat_class, n_peaks, n_samples, pct_of_class_peaks)], cfg, "table03d_censat_by_chromosome")
     ## every chromosome of the genome, in genome order, including those without CenSat peaks (shown as 0)
     gs <- rd(file.path(cfg$work, "annot", "genome.sizes"), header = FALSE)
     all_chr <- if (!is.null(gs)) gs$V1 else unique(bych$chrom)
@@ -140,8 +140,8 @@ if (nrow(cs)) {
       scale_fill_gradient(low = "#e6f1fb", high = "#2a78d6", trans = "log10", na.value = "grey95", name = "Peaks (all samples)") +
       labs(x = NULL, y = NULL, title = "Peaks in CenSat classes by chromosome, summed over all samples") + theme_x(9) +
       theme(axis.text.x = element_text(angle = 90, vjust = 0.5), legend.position = "right")
-    save_plot(p6, cfg, "fig06_censat_by_chromosome", max(10, 3 + 0.45 * length(chr_order)), 2 + 0.35 * length(cls_order))
-    fig_note(cfg, "fig06_censat_by_chromosome", sprintf("%d peaks in CenSat classes across %d samples; all %d chromosomes shown (grey = no peaks).", sum(bych$n_peaks), uniqueN(pl$sample_id), length(chr_order)))
+    save_plot(p6, cfg, "fig03c_censat_by_chromosome", max(10, 3 + 0.45 * length(chr_order)), 2 + 0.35 * length(cls_order))
+    fig_note(cfg, "fig03c_censat_by_chromosome", sprintf("%d peaks in CenSat classes across %d samples; all %d chromosomes shown (grey = no peaks).", sum(bych$n_peaks), uniqueN(pl$sample_id), length(chr_order)))
   }
 }
 
@@ -162,7 +162,7 @@ if (!is.null(rl) && !is.null(mr)) {
     list(r[1, ], r[2, ])
   }]
   uv[, `:=`(pct_sample = 100 * observed / total_peaks, pct_universe = 100 * u_in / U, q_value = bh(p_value))]
-  wt(uv[order(q_value)], cfg, "table03c_repeat_enrichment_vs_universe")
+  wt(uv[order(q_value)], cfg, "table03e_repeat_enrichment_vs_universe")
 }
 
 ## ---------------- read-level signal (optional step 07) ----------------------------------------------
@@ -175,7 +175,7 @@ if (!is.null(rr) && nrow(rr)) {
   ipm <- merge(ipm, ctl, by = c("control_bam", "feature_set", "label"), all.x = TRUE)
   ipm[, log2_ip_over_control := log2((frac + 1e-7) / (control_frac + 1e-7))]
   wt(ipm[, .(sample_id, feature_set, label, ip_reads = reads, ip_total = total_reads, ip_frac = frac,
-             control_frac, log2_ip_over_control)], cfg, "table03d_reads_in_repeats")
+             control_frac, log2_ip_over_control)], cfg, "table03f_reads_in_repeats")
   for (fs in unique(ipm$feature_set)) {
     dd <- ipm[feature_set == fs]
     dd[!is.finite(log2_ip_over_control), log2_ip_over_control := NA_real_]
@@ -197,8 +197,8 @@ if (!is.null(rr) && nrow(rr)) {
                                       color = colorRampPalette(c("#2a78d6", "#f0efec", "#e34948"))(50), fontsize = 8,
                                       annotation_col = sample_annotation(cfg, S, colnames(m)),
                                       main = sprintf("%s: log2(IP read fraction / control read fraction)", fs_name)),
-                  cfg, paste0("fig07_reads_in_", fs, "_heatmap"), width = max(9, 4 + 0.3 * ncol(m)), height = max(5, 3 + 0.22 * nrow(m)))
-    fig_note(cfg, paste0("fig07_reads_in_", fs, "_heatmap"), sprintf("%d classes x %d samples%s.", nrow(m), ncol(m),
+                  cfg, paste0("fig03d_reads_in_", fs, "_heatmap"), width = max(9, 4 + 0.3 * ncol(m)), height = max(5, 3 + 0.22 * nrow(m)))
+    fig_note(cfg, paste0("fig03d_reads_in_", fs, "_heatmap"), sprintf("%d classes x %d samples%s.", nrow(m), ncol(m),
              if (has_na) "; grey = no reads in the class or no control library (rows and columns are not clustered when cells are missing)" else ""))
   }
 }

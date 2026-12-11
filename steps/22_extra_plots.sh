@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 19: extra figures, written to <outdir>/extra/ and NOT part of the report (extra_plots in config.yaml).
+# Step 22: extra figures, written to <outdir>/extra/ and NOT part of the report (extra_plots in config.yaml).
 #   extra/coverage/<sample>/<contig>_<norm>.png   coverage along every host chromosome, chrM and viral genome, for each
 #                                                 normalisation in extra_plots.coverage_norms (binned BAM counts are cached
 #                                                 in work/coverage/, so a rerun only redraws). Viral genomes are drawn from
@@ -7,7 +7,7 @@
 #                                                 genomes with no reads in the BAM used (the pipeline removes them before
 #                                                 the filtered BAM) are skipped with a note.
 #   extra/pies/                                   reads and peaks per contig, per sample and pooled (R/plot_pies.R)
-#   extra/insert_sizes/                           per-sample insert-size distributions (made in step 15)
+#   extra/insert_sizes/                           per-sample insert-size distributions (made in step 16)
 source "$1"; source "$(dirname "$0")/../bin/lib.sh"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [[ "${EXTRA_ENABLED:-1}" == "1" ]] || { log "extra plots disabled (extra_plots.enabled: false); skipping"; exit 0; }
@@ -74,5 +74,5 @@ fi
 if [[ "${EXTRA_PIES:-1}" == "1" ]]; then
     Rscript "$ROOT/R/plot_pies.R" "$CFGY"
 fi
-[[ "${EXTRA_INSERT_SIZES:-1}" == "1" ]] && log "insert-size figures (formerly Figure QC3) are written by step 15 to extra/insert_sizes/"
+[[ "${EXTRA_INSERT_SIZES:-1}" == "1" ]] && log "insert-size figures (formerly Figure QC3) are written by step 16 to extra/insert_sizes/"
 log "extra figures in $X"

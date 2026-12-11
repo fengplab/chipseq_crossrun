@@ -23,6 +23,8 @@ dependencies:
   - r-base>=4.2
   - r-data.table
   - r-ggplot2
+  - r-s7>=1.0.1            # ggplot2 4.x depends on S7 without a minimum version; ggplot2 4.0.5 with S7 0.2.2 fails on every
+                           # colour-bar legend (seen on the cluster, Dec 2026); S7 1.0.1 fixed it. run_all.sh's preflight checks this.
   - r-yaml
   - r-pheatmap
   - r-upsetr
@@ -32,6 +34,6 @@ dependencies:
   - r-metafor             # binding models Level 2 (tested with conda-forge r-metafor 5.0.1)
   - r-ashr                # binding models Level 3 (tested with conda-forge r-ashr 2.2.63)
   - r-vegan
-  - bioconductor-dnashaper   # DNA shape (step 23, dna_physics); bioconda 1.38.0 seen; UNVERIFIED: not installed in the build session
-  - bioconductor-nupop       # nucleosome occupancy (step 23); bioconda 2.18.0 seen; UNVERIFIED: not installed in the build session
+  - bioconductor-dnashaper   # DNA shape (step 12, dna_physics); bioconda 1.38.0 seen; UNVERIFIED: not installed in the build session
+  - bioconductor-nupop       # nucleosome occupancy (step 12); bioconda 2.18.0 seen; UNVERIFIED: not installed in the build session
   - r-igraph>=1.6            # Leiden modules (R/module_cluster.R; tested with igraph 1.6.0; UNVERIFIED with the 2.x builds conda-forge now ships)

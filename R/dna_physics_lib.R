@@ -1,4 +1,4 @@
-## DNA physical-property features of sequences. Shared by R/dna_physics_features.R (pipeline, step 23) and
+## DNA physical-property features of sequences. Shared by R/dna_physics_features.R (pipeline, step 12) and
 ## extra/oligo_activation/oligo_dna_physics.R. Functions only.
 ##
 ## Features (all strand-symmetric, so the + strand is used):

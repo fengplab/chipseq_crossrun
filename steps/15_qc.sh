@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 14: quality-control computations (report section "Quality control").
+# Step 15: quality-control computations (report section "Quality control").
 #  1. Mappability: single-copy k-mer mappability with k = qc.mappability_k (GenMap, both strands, 0
 #     mismatches; or a supplied bedGraph), converted to per-base mappability and summarised for every
 #     CenSat class and every peak (bin/qc_mappability.py). Reuses work/peaks and work/annot from step 01.

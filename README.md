@@ -66,9 +66,9 @@ All samples in one analysis must share a genome build; setup stops if they don't
 
 ```bash
 ./run_all.sh config.yaml            # everything
-./run_all.sh config.yaml 9 13       # only re-draw the R tables/figures
-./run_all.sh config.yaml 16 21      # bin table, binding models (steps 16-20) and the report
-./run_all.sh config.yaml 21 21      # only rebuild the report
+./run_all.sh config.yaml 9 14       # only re-draw the R tables/figures (DNA physics, step 12, recomputes when enabled)
+./run_all.sh config.yaml 17 23      # bin table, binding models (steps 17-21), extra figures and the report
+./run_all.sh config.yaml 23 23      # only rebuild the report
 ```
 
 Steps are resumable. Finished per-sample outputs are reused; delete them from `<outdir>/work` to force a rerun.
@@ -84,18 +84,33 @@ Steps are resumable. Finished per-sample outputs are reused; delete them from `<
 | 6 | `steps/06_repeat_enrichment.sh` | Observed vs shuffled peak counts per repeat/CenSat label |
 | 7 | `steps/07_reads_in_repeats.sh` | Optional: IP vs control read fractions per label (featureCounts) |
 | 8 | `steps/08_regions.sh` | Merged cross-sample regions, labels, nearest gene, input overlap, pairwise Jaccard, genome bins |
-| 9–13 | `R/10_motifs.R` … `R/50_metadata.R` | Tables and figures for Q1–Q5 |
-| 14 | `steps/14_qc.sh` | QC: single-copy k-mer mappability (GenMap, k = insert size) turned into per-base mappability and summarised per CenSat class and per peak; insert-size distributions per CenSat class for every IP and control library |
-| 15 | `R/60_qc.R` | QC tables and figures (report section "Quality control") |
-| 16 | `steps/16_bin_table.sh` | Bin table for the binding models at the tuned bin size: per-bin repeat class, satellite array and edge distance, repeat fraction, mappability, GC and N fraction; genome-wide FIMO sites per motif family; per-library fragment coverage (all reads, MAPQ ≥ `bins.unique_mapq`, two read-name halves, fragment length); drift check against the tuning record |
-| 17 | `R/65_design.R` | Binding models, Stage 0: sample-level design, estimable and aliased covariate levels, covariate associations (the model fits follow in a later version) |
-| 18 | `bin/build_report.py` | One self-contained HTML report: every figure with its meaning, axes and abbreviations, plus a data dictionary for every table column (no tables) |
+| 9 | `steps/09_peak_info.sh`, `R/05_peaks.R`, `R/06_contigs.R`, `R/10_motifs.R` | Sample overview (report section 1) and motif content, Q1 (section 2) |
+| 10 | `R/20_repeats.R` | Repeats, centromeres and satellites, Q2 (section 3) |
+| 11 | `R/30_known_motifs.R`, `R/31_known_tf_terms.R` | Known motifs and TF terms, Q3 (section 4) |
+| 12 | `steps/12_dna_physics.sh` | DNA physical properties of the motif sites (section 5; `dna_physics.enabled`, off by default) |
+| 13 | `R/40_regions.R` | Recurrent regions and overlap, Q4 (section 6) |
+| 14 | `R/50_metadata.R` | Sample features and clusters, Q5 (section 7) |
+| 15 | `steps/15_qc.sh` | QC: single-copy k-mer mappability (GenMap, k = insert size) turned into per-base mappability and summarised per CenSat class and per peak; insert-size distributions per CenSat class for every IP and control library |
+| 16 | `R/60_qc.R` | QC tables and figures (section 8) |
+| 17 | `steps/17_bin_table.sh` | Bin table for the binding models at the tuned bin size: per-bin repeat class, satellite array and edge distance, repeat fraction, mappability, GC and N fraction; genome-wide FIMO sites per motif family; per-library fragment coverage (all reads, MAPQ ≥ `bins.unique_mapq`, two read-name halves, fragment length); drift check against the tuning record |
+| 18 | `R/65_design.R` | Binding models, Stage 0: sample-level design, estimable and aliased covariate levels, covariate associations |
+| 19 | `steps/19_level1.sh` | Binding models, Level 1: one fit per sample and read version (inline, or a Slurm array job) |
+| 20 | `R/72_levels23.R` | Binding models, Levels 2–3: meta-regression and shrinkage (section 9) |
+| 21 | `R/74_similarity.R` | Binding models: similarity between samples (section 9) |
+| 22 | `steps/22_extra_plots.sh` | Extra figures, not in the report: coverage along every contig, pie charts, insert sizes (`<outdir>/extra/`) |
+| 23 | `bin/build_report.py` | One self-contained HTML report: every figure with its meaning, axes and abbreviations, plus a data dictionary for every table column (no tables). Always the last step |
+
+**Numbering.** Tables and figures are numbered by report section: `figNN<letter>_*` is Figure N<letter> (for example `fig03d_*` is Figure 3d, the fourth figure of section 3), and `tableNN<letter>_*` belongs to section NN (the known-motif tables keep their names `table04_*` … `table04f_*`). Sections: 1 sample overview, 2 motif content, 3 repeats, 4 known motifs, 5 DNA physical properties, 6 recurrent regions, 7 metadata, 8 quality control, 9 binding models. A figure id that covers several files shows them as Figure 3a.1, 3a.2, ... The renumbering of December 2026 is listed in `report/renamed_outputs.tsv` (old → new); step 0 deletes old-named tables and figures from earlier runs. Old → new step numbers: 0–11 unchanged, 12 → 13, 13 → 14, 14 → 15, 15 → 16, 16 → 17, 17 → 18, 18 → 19, 19 → 20, 20 → 21, 23 (DNA physics) → 12, 22 (extra figures) unchanged, 21 (report) → 23.
 
 ### Profiling resource use
 
-`CROSSRUN_PROFILE=1 ./run_all.sh config.yaml` samples every step's whole process tree every 5 s (`CROSSRUN_PROFILE_INTERVAL` to change) with `bin/profile_run.py` (Linux `/proc`, no extra packages): memory (PSS, so forked R workers are not double-counted), cores in use, and disk I/O. Per-step traces go to `<outdir>/logs/profile/stepNN.tsv`. At the end, `bin/profile_summary.py <outdir>` prints and writes `summary.tsv` with wall time, peak memory, peak and mean cores, CPU hours and efficiency (mean cores / `threads`) per step, and a suggested `--mem`, `--cpus-per-task` and `--time`. Profile a subset of steps the same way, for example `CROSSRUN_PROFILE=1 ./run_all.sh config.yaml 16 17`.
+`CROSSRUN_PROFILE=1 ./run_all.sh config.yaml` samples every step's whole process tree every 5 s (`CROSSRUN_PROFILE_INTERVAL` to change) with `bin/profile_run.py` (Linux `/proc`, no extra packages): memory (PSS, so forked R workers are not double-counted), cores in use, and disk I/O. Per-step traces go to `<outdir>/logs/profile/stepNN.tsv`. At the end, `bin/profile_summary.py <outdir>` prints and writes `summary.tsv` with wall time, peak memory, peak and mean cores, CPU hours and efficiency (mean cores / `threads`) per step, and a suggested `--mem`, `--cpus-per-task` and `--time`. Profile a subset of steps the same way, for example `CROSSRUN_PROFILE=1 ./run_all.sh config.yaml 17 18`.
 
-Parallelism: steps 2, 3, 5, 6, 9 (BAM counts), 14, 16 and 19 run one sample per thread (`xargs -P threads`), so threads beyond the number of samples (or libraries, for 9 and 14) do not help. Step 7 passes `threads` to featureCounts; step 16 runs FIMO (one family per thread) and the per-library signal (one BAM per thread). Steps 1, 4, 8, 10–13, 15 and 18 are single-threaded.
+**Run record.** Every `run_all.sh` call appends one row to `<outdir>/logs/run_info.tsv`: start time, git commit and branch of the bundle, the number of modified tracked files not yet committed, the steps asked for, the config, host and Slurm job id. Each step log (`logs/stepNN.log`) starts with the same line, and the report header names the commit of its run and any other commits earlier runs into the same output folder used (their cached results may still be in use). With uncommitted changes, the commit alone does not describe the code that ran.
+
+**Preflight.** Before any slow step, `run_all.sh` loads every R package and draws a small heatmap with a colour-bar legend, so a broken R setup stops the run at once. ggplot2 4.0.5 with S7 0.2.2 loads fine but fails on every colour-bar legend; `environment.yml` requires `r-s7>=1.0.1`.
+
+Parallelism: steps 2, 3, 5, 6, 9 (BAM counts), 15 and 22 run one sample per thread (`xargs -P threads`), so threads beyond the number of samples (or libraries, for 9 and 15) do not help. Step 7 passes `threads` to featureCounts; step 12 runs one motif family per thread; step 17 runs FIMO (one family per thread) and the per-library signal (one BAM per thread); step 19 uses `binding_models.level1_threads`. Steps 1, 4, 8, 10, 11, 13, 14, 16, 18, 20 and 21 are single-threaded.
 
 `steps/optional_call_input_peaks.sh` calls MACS3 peaks on control BAMs. Point `regions.input_peaks_dir` at its output, and recurrent regions that are also "peaks" in inputs are flagged as likely artifacts.
 
@@ -103,30 +118,30 @@ Parallelism: steps 2, 3, 5, 6, 9 (BAM counts), 14, 16 and 19 run one sample per 
 
 **`<outdir>/report/crossrun_report.html`** is a single document containing every figure. Before each figure it explains what the figure means, what every axis, colour and symbol encodes, and the abbreviations used. It ends with a data dictionary covering every column of every table. Figure numbers match the figure file names. Open it in a browser; print to PDF for a paginated copy (each figure starts on a new page). Figure descriptions live in `report/figures.yaml` and column descriptions in `report/data_dictionary.tsv`. The build warns if a table column has no dictionary entry.
 
-Run IDs (`batch_var`) are never a heatmap key, a model term, part of the confounding analysis or a PCA colour. When `batch_var` is set, the binding models' Stage 0 reports its association with each covariate (`design_associations`); it is never a model term.
+Run IDs (`batch_var`) are never a heatmap key, a model term, part of the confounding analysis or a PCA colour. When `batch_var` is set, the binding models' Stage 0 reports its association with each covariate (`table09c_design_associations`); it is never a model term.
 
 All outputs go to `<outdir>/tables` and `<outdir>/figures`.
 
-**Viral genomes and chrM.** Reads aligned to the viral genomes in `contigs.viral` (display name: accession in the BAMs; lengths from `contigs.viral_fasta` or the BAM headers) and to host contigs in `contigs.host_exclude` (default chrM) are counted per library but never enter the peak-based analyses. `work/annot/genome.sizes` holds only the host nuclear chromosomes; `genome_all.sizes` and `contigs.tsv` list every contig with its group. Library sizes for IP/control ratios (steps 7, 16 and `plot_chrom_coverage.R`) are reads on the host nuclear chromosomes, so viral load does not shift them. Viral reads are counted at MAPQ ≥ `contigs.viral_mapq` (default 10); host contigs are not MAPQ-filtered. `tables/qc07_viral_mapq_summary` shows the MAPQ distribution before that filter, so you can choose the cutoff. Each BAM is read once (one streaming pass, cached in `work/contigs/`; any cutoff is applied later from the cached MAPQ table).
+**Viral genomes and chrM.** Reads aligned to the viral genomes in `contigs.viral` (display name: accession in the BAMs; lengths from `contigs.viral_fasta` or the BAM headers) and to host contigs in `contigs.host_exclude` (default chrM) are counted per library but never enter the peak-based analyses. `work/annot/genome.sizes` holds only the host nuclear chromosomes; `genome_all.sizes` and `contigs.tsv` list every contig with its group. Library sizes for IP/control ratios (steps 7, 17 and `plot_chrom_coverage.R`) are reads on the host nuclear chromosomes, so viral load does not shift them. Viral reads are counted at MAPQ ≥ `contigs.viral_mapq` (default 10); host contigs are not MAPQ-filtered. `tables/table01d_viral_mapq_summary` shows the MAPQ distribution before that filter, so you can choose the cutoff. Each BAM is read once (one streaming pass, cached in `work/contigs/`; any cutoff is applied later from the cached MAPQ table).
 
-**Pipeline contig tables.** Pipeline versions that remove chrM and viral reads before writing the filtered BAMs report them in `<merged_library>/contig_reads/<id>.contig_reads.tsv` (counted before host filtering, duplicates removed), with the duplicate-marked viral alignments in `contig_reads/viral_bam/<id>*.bam`. Step 0 finds both for every IP and control (columns `contig_table`, `viral_bam`, `control_contig_table`, `control_viral_bam` in `work/samples.tsv`; override per sample in the manifest). When a library has the table, its chrM and viral reads are the table's `reads_dedup`, and the library splits into parts that add up to `total_reads_dedup`: host nuclear (`mapped_reads − duplicates −` the listed contigs, split over the chromosomes in proportion to the filtered BAM), chrM, each viral genome, and unaligned (`total_reads − mapped_reads`). Shares in table00c, Figure P5 and the pies are then of all reads, as in the pipeline's report. With `contigs.viral_mapq` > 0 the viral reads are recounted from the viral BAM at that cutoff, and qc07 comes from the viral BAM; set it to 0 to use the pipeline's counts unchanged (they are not MAPQ-filtered, and reads placed by Allo keep low MAPQ). Libraries without a table fall back to the filtered BAM, with a warning.
+**Pipeline contig tables.** Pipeline versions that remove chrM and viral reads before writing the filtered BAMs report them in `<merged_library>/contig_reads/<id>.contig_reads.tsv` (counted before host filtering, duplicates removed), with the duplicate-marked viral alignments in `contig_reads/viral_bam/<id>*.bam`. Step 0 finds both for every IP and control (columns `contig_table`, `viral_bam`, `control_contig_table`, `control_viral_bam` in `work/samples.tsv`; override per sample in the manifest). When a library has the table, its chrM and viral reads are the table's `reads_dedup`, and the library splits into parts that add up to `total_reads_dedup`: host nuclear (`mapped_reads − duplicates −` the listed contigs, split over the chromosomes in proportion to the filtered BAM), chrM, each viral genome, and unaligned (`total_reads − mapped_reads`). Shares in table01c, Figure 1e and the pies are then of all reads, as in the pipeline's report. With `contigs.viral_mapq` > 0 the viral reads are recounted from the viral BAM at that cutoff, and table01d comes from the viral BAM; set it to 0 to use the pipeline's counts unchanged (they are not MAPQ-filtered, and reads placed by Allo keep low MAPQ). Libraries without a table fall back to the filtered BAM, with a warning.
 
 **Sample overview** (first section of the report; made at the start of step 9)
 
-- `table00_peak_summary`: one row per sample with its metadata, number of peaks, base pairs and % of the genome covered, peak width (min, quartiles, median, mean, max), fold enrichment (same statistics), peaks with fold enrichment ≥ 2 and with q < 0.05 / 0.01, and the chromosome with the most peaks.
-- `table00b_peaks_by_chromosome`: sample × chromosome, for every chromosome of the genome: peak count, % of the sample's peaks, peaks per Mb, and log2(share of peaks / share of genome).
-- Figures: `pk01` peaks per sample (count and Mb covered), `pk02` peaks per chromosome (count, coloured by density relative to chromosome length), `pk03` peak width and `pk04` fold enrichment distributions per sample. They are numbered P1–P4 in the report.
-- `table00c_contig_reads`: reads per sample, library and contig (host chromosomes, chrM, viral genomes), share of reads, relative coverage and log2 IP/control; `qc07_viral_mapq_summary`: viral-read MAPQ distribution before filtering. Figure `pk05` (P5): share of reads, relative coverage and IP enrichment for chrM and each viral genome, per sample and pooled.
+- `table01a_peak_summary`: one row per sample with its metadata, number of peaks, base pairs and % of the genome covered, peak width (min, quartiles, median, mean, max), fold enrichment (same statistics), peaks with fold enrichment ≥ 2 and with q < 0.05 / 0.01, and the chromosome with the most peaks.
+- `table01b_peaks_by_chromosome`: sample × chromosome, for every chromosome of the genome: peak count, % of the sample's peaks, peaks per Mb, and log2(share of peaks / share of genome).
+- Figures: `fig01a` peaks per sample (count and Mb covered), `fig01b` peaks per chromosome (count, coloured by density relative to chromosome length), `fig01c` peak width and `fig01d` fold enrichment distributions per sample. They are numbered P1–P4 in the report.
+- `table01c_contig_reads`: reads per sample, library and contig (host chromosomes, chrM, viral genomes), share of reads, relative coverage and log2 IP/control; `table01d_viral_mapq_summary`: viral-read MAPQ distribution before filtering. Figure 1e (`fig01e`): share of reads, relative coverage and IP enrichment for chrM and each viral genome, per sample and pooled.
 - Fold enrichment, -log10 p and -log10 q are columns 7–9 of the narrowPeak/broadPeak files (for MACS, fold enrichment at the summit for narrow peaks, over the region for broad peaks). They are kept per peak in `work/peaks/<sample>.info.tsv`.
 
 **Q1. Motif occurrence and repeat-likeness**
 
-- `table01_master_motifs`: every de novo motif that entered a family, with its family, best known match, and sample metadata.
-- `table01c_dropped_motifs`: de novo motifs dropped before clustering by `motifs.family_min_informative_cols` (written only when any were dropped).
-- `table02e_inverted_repeats`, `table02f_inverted_repeats_by_censat`: inverted repeats (possible hairpins) in the peak windows vs their dinucleotide shuffles and the genomic background, per sample and per CenSat class (Figure 18; see "Palindromes and inverted repeats" below).
-- `table02d_family_modules`: the evidence between every pair of families that builds the modules (`module_id`, `secondary_modules` and `module_stability` in `table02_repeat_likeness`, Figure 17; `family_cooccupancy_mode: modules`); `table02k_module_overlap` (module x module similarity and shared families) and `table02l_module_resolution_sweep` (the Leiden resolutions tried and their stability).
-- `table02_motif_prevalence`: family × sample. Contains % of peaks with ≥ 1 site, genomic-background %, fold enrichment, Fisher q, `detected`, sites per occupied peak, and whether XSTREME found it de novo in that sample. The `_matrix` version is wide.
-- `table02_repeat_likeness`: one row per family. Contains:
+- `table02a_master_motifs`: every de novo motif that entered a family, with its family, best known match, and sample metadata.
+- `table02b_dropped_motifs`: de novo motifs dropped before clustering by `motifs.family_min_informative_cols` (written only when any were dropped).
+- `table02k_inverted_repeats`, `table02l_inverted_repeats_by_censat`: inverted repeats (possible hairpins) in the peak windows vs their dinucleotide shuffles and the genomic background, per sample and per CenSat class (Figure 2e; see "Palindromes and inverted repeats" below).
+- `table02h_family_modules`: the evidence between every pair of families that builds the modules (`module_id`, `secondary_modules` and `module_stability` in `table02e_repeat_likeness`, Figure 2d; `family_cooccupancy_mode: modules`); `table02i_module_overlap` (module x module similarity and shared families) and `table02j_module_resolution_sweep` (the Leiden resolutions tried and their stability).
+- `table02c_motif_prevalence`: family × sample. Contains % of peaks with ≥ 1 site, genomic-background %, fold enrichment, Fisher q, `detected`, sites per occupied peak, and whether XSTREME found it de novo in that sample. The `_matrix` version is wide.
+- `table02e_repeat_likeness`: one row per family. Contains:
   - mean and max sites per occupied peak
   - spacing mode and periodic fraction, with the fraction expected by chance (`periodic_chance`, about
     3 / spacing mode) and the excess over it (`periodic_excess`). Tandem evidence from periodicity uses the
@@ -141,10 +156,10 @@ All outputs go to `<outdir>/tables` and `<outdir>/figures`.
     (`repeat_consensus_gap_log10`) and the resulting `repeat_consensus_identity`: the repeat is named only when
     it beats every other repeat by at least `motifs.repeat_consensus_min_gap` (default 2, i.e. 100-fold);
     otherwise `ambiguous`. Variants that differ by one trailing lowercase letter (ALR/ALRa/ALRb) count as one
-    repeat. This replaces `repeat_consensus_q`: the BH values in `table02c_dfam_matches` pass almost every
+    repeat. This replaces `repeat_consensus_q`: the BH values in `table02m_dfam_matches` pass almost every
     reported match and do not separate a family's real source from chance matches to long consensus sequences.
   - a flag: `repeat (tandem)`, `repeat-embedded`, `low-complexity / periodic`, or `TF-like`
-- `table02g_dfam_module_terms`, `table02h_dfam_universal` and Figure 19 (`motifs.dfam_terms`, needs
+- `table02n_dfam_module_terms`, `table02o_dfam_universal` and Figure 2f (`motifs.dfam_terms`, needs
   `repeat_consensus_fasta`): which Dfam repeat groups each co-occupancy module's motifs match more than other
   families' motifs do (families without a module are tested alone).
   - Terms: level `class_family` (Dfam class/family, the part after `#` in a Dfam name, e.g. `LINE/L1`) and level
@@ -165,23 +180,23 @@ All outputs go to `<outdir>/tables` and `<outdir>/figures`.
       term resemble each other, so p is optimistic: use it to rank, and confirm with `families` where modules are
       large enough.
   - Universal consensus sequences (matched by ≥ `universal_frac` of the families at length-corrected p ≤
-    `universal_p`) are listed in `table02h`; each term reports its share of them (`pct_universal`).
-- `table02i_genome_sites_by_censat` and `table02j_genome_sites_by_chromosome` (`motifs.genome_sites`, default on):
+    `universal_p`) are listed in `table02o`; each term reports its share of them (`pct_universal`).
+- `table02f_genome_sites_by_censat` and `table02g_genome_sites_by_chromosome` (`motifs.genome_sites`, default on):
   every family representative scanned over the whole genome (FIMO at `motifs.fimo_thresh`), by the CenSat class of
   the site midpoint (`outside_censat` for the rest) and by chromosome.
   - Each row: sites, sites in peaks (midpoint in a peak of any sample) and outside peaks, percentage of the
     family's sites, sites per Mb, and log2 density ratio (share of the family's sites / share of the genome).
   - The scans run in step 05 through `bin/genome_fimo.sh`, cached per motif, genome and threshold in
-    `work/bins/fimo/` and shared with step 16, so the genome is scanned once per family. Each scan's time is in
+    `work/bins/fimo/` and shared with step 17, so the genome is scanned once per family. Each scan's time is in
     `work/bins/fimo/timings.tsv`.
   - Time: about 10-15 min per family per CPU on a ~3.1 Gb genome, `threads` scans at a time; counting afterwards
     takes a few minutes. A changed motif, genome or `fimo_thresh` is rescanned; unchanged families are reused.
-  - `Rscript extra/plot_censat_heatmap.R tables/table02i_genome_sites_by_censat.tsv out.png` draws the class
+  - `Rscript extra/plot_censat_heatmap.R tables/table02f_genome_sites_by_censat.tsv out.png` draws the class
     breakdown as a heatmap (families by number).
-- `table02c_dfam_matches`: one row per family x repeat-consensus sequence, written only when
+- `table02m_dfam_matches`: one row per family x repeat-consensus sequence, written only when
   `repeat_consensus_fasta` is set. The best match for each pair, with `best_p` and two
   Benjamini-Hochberg corrections: `q_bh_pair` (over the family x sequence pairs; this is what
-  `table02_repeat_likeness` and Supplemental 2h report) and `q_bh_match` (over every reported
+  `table02e_repeat_likeness` and Supplemental 2h report) and `q_bh_match` (over every reported
   positional match). `fimo_q` carries FIMO's own q-value, which is empty for the default run.
   **The correction is applied after the fact, to the matches FIMO reported.** Step 05 runs
   `fimo --text`, which the MEME documentation says disables q-value calculation, and FIMO only
@@ -190,8 +205,8 @@ All outputs go to `<outdir>/tables` and `<outdir>/figures`.
   as a calibrated FDR. For a true q-value, drop `--text` from the repeat-consensus scan in step 05,
   write to `--oc`, and read `fimo.tsv`. `n_pairs_corrected`, `n_matches_corrected`, `fimo_thresh`
   and `correction` record the scope on every row.
-- Figures: `fig01` prevalence heatmap, `fig02` repeat-likeness scatter, `fig03` site-spacing histograms.
-  To plot the spacing histogram of any family (not just the 20 in `fig03`): `Rscript R/plot_spacing.R <outdir> F001 [--period] [--max-bp 60] [--by-sample] [--samples a,b] [--set wide|standard]`; `--help` lists all options.
+- Figures: `fig02a` prevalence heatmap, `fig02b` repeat-likeness scatter, `fig02c` site-spacing histograms.
+  To plot the spacing histogram of any family (not just the 20 in `fig02c`): `Rscript R/plot_spacing.R <outdir> F001 [--period] [--max-bp 60] [--by-sample] [--samples a,b] [--set wide|standard]`; `--help` lists all options.
 
 *Site spacing in wider windows (`motifs.spacing_flank`).* Spacing is measured between adjacent same-strand
 sites inside one scanned window, so it can never be longer than the window: with `seq_mode: summit` and
@@ -203,8 +218,8 @@ windows would also widen motif discovery and prevalence, adding sequence the pea
   without a summit use their midpoint), clipped to contig ends;
 - overlapping or touching windows of one sample are merged (`bedtools merge`), so a site pair is never counted
   twice; the step-05 log reports peaks and merged windows per sample;
-- the result is `work/scan/<sample>.wide.spacing.tsv` (windows in `<sample>.wide.bed`). Figure 3, the `*_wide`
-  columns of `table02_repeat_likeness` and `R/plot_spacing.R` (by default) use it.
+- the result is `work/scan/<sample>.wide.spacing.tsv` (windows in `<sample>.wide.bed`). Figure 2c, the `*_wide`
+  columns of `table02e_repeat_likeness` and `R/plot_spacing.R` (by default) use it.
 
 Motif discovery, prevalence, sites, SEA, the repeat-likeness classification and the binding models keep the
 standard windows. Sites far from the summit can lie in unbound flanking DNA, so the wide spacing describes the
@@ -217,11 +232,11 @@ it off (step 05 then deletes earlier wide-window results).
 
 - `extra/coverage/<sample>/<contig>_<norm>.png`: coverage along every host chromosome, chrM and viral genome for each normalisation in `extra_plots.coverage_norms` (raw, cpm, genome, input). Viral genomes use the viral MAPQ cutoff and are drawn from the pipeline's viral BAM when there is one (library sizes still from the filtered BAM). Contigs other than the host nuclear chromosomes are skipped when the BAM used has no reads on them (e.g. chrM removed by the pipeline); the log lists them. Binned counts are cached in `work/coverage/`, and plots newer than their BAM are skipped on reruns.
 - `extra/pies/`: per sample, reads per contig (IP and control side by side) with and without the viral genomes, each with and without an inner ring showing contig-length shares, plus peaks per chromosome with and without the ring; pooled over all samples, coverage as RPKM shares (no ring, with and without viruses) and peaks (with and without the ring). Every pie has a TSV of its numbers.
-- `extra/insert_sizes/<sample>.png`: insert-size distributions by CenSat class (formerly Figure QC3; made in step 15).
+- `extra/insert_sizes/<sample>.png`: insert-size distributions by CenSat class (formerly Figure QC3; made in step 16).
 
 **Coverage along a chromosome** (standalone; does not need a finished run)
 
-`extra/make_supp_flag_endogenous.R --crossrun <outdir> --flag <id> --endo <id> --labels-file <tsv> [--motif-labels-file <tsv>]` makes the FLAG-cGAS versus endogenous supplementary figure: A pies of peaks per chromosome for the matched pair (table00b, via `extra/redraw_pies.R`), B pairwise Jaccard similarity of peak sets (table05b) with the pair outlined, C motif family prevalence for chosen samples (via `extra/plot_motif_prevalence.R`), each as .png/.pdf/.tsv at its printed size, and `supp_figure.png/.pdf` with the panels placed 1:1. `extra/compile_qc_table.py --crossrun <outdir> --labels-file <tsv>` writes a supplementary QC table (TSV and Excel with a data dictionary): one row per chosen IP sample and per input it uses, with sequencing (FastQC, Trim Galore), alignment (Bowtie2, samtools flagstat, Picard, deepTools fingerprint), composition (chrM, viral, unaligned) and peak columns, no thresholds or flags; `_sources.tsv` names the file behind every value and `_missing.tsv` what was not found. `extra/hotspot_coverage_table.py --crossrun <outdir>` (Slurm: `sbatch extra/hotspot_coverage_table.sbatch --crossrun <outdir>`, from the bundle directory with the crossrun environment active) writes a supplementary version of `table05c_hotspot_bins` after the whole run, to `tables/supplemental_hotspot_bins.tsv`: the same rows (or `--bins all --min-samples N`) plus `mean_cov_ip` (mean over IP libraries of mean per-base read depth per million counted reads; `--norm raw` for raw depth), `mean_cov_input` (each IP's matched input), `log2_ip_over_input` (pseudocount `--pseudocount`, 0.01) and `max_depth` (largest raw per-base depth in any IP library, `--max-from all` to include inputs) with `max_depth_library`. Depth is `samtools depth -a -b <bins> -Q <--min-mapq>` (samtools' default filter: no unmapped, secondary, QC-fail or duplicate records); the per-million denominator is `samtools view -c -F 0xF04 -q <--min-mapq>`. `--min-mapq 0` (default) uses the BAMs as MACS did; 255 keeps uniquely placed reads only. It also writes `.per_library.tsv` (every bin x library), `.columns.tsv` (data dictionary) and `.run_info.tsv` (settings, samtools version, read counts). `extra/plot_motif_prevalence.R` draws motif family prevalence (`tables/table02_motif_prevalence.tsv`) for chosen samples only, as dots (size = % of peaks with a site, filled = detected) or a heatmap, at a fixed point size: `--labels-file` (the same sample_id/label file as the chromosome heatmap) picks the samples and their order, families are the report's top-5-per-sample rule applied to those samples (`--top`, `--max-families`) or `--families F001,F007`, and `--highlight` shades chosen columns. `bin/plot_family_logos.py --samples a,b` likewise ranks the logo families on chosen samples only. `extra/plot_chrom_heatmap.R` redraws the report's peaks-per-chromosome heatmap (`tables/table00b_peaks_by_chromosome.tsv`) for a figure panel, at the size it will be printed so its text comes out at a fixed point size (`--width 5.75 --font 9`, Arial by default via `--family`). It measures the laid-out tiles with the real font: `--count-font auto` (default) picks the largest count size up to `--count-max` (6 pt) that fits a tile, `--x-angle auto` turns the chromosome names 90 degrees when they don't fit upright, and fixed sizes that don't fit are reported; `--labels-file` (columns sample_id, label) sets the row names and also which samples are drawn and their order, top to bottom as in the file (`--samples` overrides the selection), row names can also be given with `--labels a=Label,...`; chromosomes in genome order (1–22, X, Y). By default a bold Total column (each sample's peaks), Total row (each chromosome's peaks over the samples drawn) and grand total are added on grey tiles outside the colour scale (`--no-totals` to leave them out; `--total-font`); chromosome totals too wide for their tile are turned 90 degrees in a taller Total row. Chromosomes in table00b and in the report heatmap are now also in genome order.
+`extra/make_supp_flag_endogenous.R --crossrun <outdir> --flag <id> --endo <id> --labels-file <tsv> [--motif-labels-file <tsv>]` makes the FLAG-cGAS versus endogenous supplementary figure: A pies of peaks per chromosome for the matched pair (table01b, via `extra/redraw_pies.R`), B pairwise Jaccard similarity of peak sets (table06c) with the pair outlined, C motif family prevalence for chosen samples (via `extra/plot_motif_prevalence.R`), each as .png/.pdf/.tsv at its printed size, and `supp_figure.png/.pdf` with the panels placed 1:1. `extra/compile_qc_table.py --crossrun <outdir> --labels-file <tsv>` writes a supplementary QC table (TSV and Excel with a data dictionary): one row per chosen IP sample and per input it uses, with sequencing (FastQC, Trim Galore), alignment (Bowtie2, samtools flagstat, Picard, deepTools fingerprint), composition (chrM, viral, unaligned) and peak columns, no thresholds or flags; `_sources.tsv` names the file behind every value and `_missing.tsv` what was not found. `extra/hotspot_coverage_table.py --crossrun <outdir>` (Slurm: `sbatch extra/hotspot_coverage_table.sbatch --crossrun <outdir>`, from the bundle directory with the crossrun environment active) writes a supplementary version of `table06d_hotspot_bins` after the whole run, to `tables/supplemental_hotspot_bins.tsv`: the same rows (or `--bins all --min-samples N`) plus `mean_cov_ip` (mean over IP libraries of mean per-base read depth per million counted reads; `--norm raw` for raw depth), `mean_cov_input` (each IP's matched input), `log2_ip_over_input` (pseudocount `--pseudocount`, 0.01) and `max_depth` (largest raw per-base depth in any IP library, `--max-from all` to include inputs) with `max_depth_library`. Depth is `samtools depth -a -b <bins> -Q <--min-mapq>` (samtools' default filter: no unmapped, secondary, QC-fail or duplicate records); the per-million denominator is `samtools view -c -F 0xF04 -q <--min-mapq>`. `--min-mapq 0` (default) uses the BAMs as MACS did; 255 keeps uniquely placed reads only. It also writes `.per_library.tsv` (every bin x library), `.columns.tsv` (data dictionary) and `.run_info.tsv` (settings, samtools version, read counts). `extra/plot_motif_prevalence.R` draws motif family prevalence (`tables/table02c_motif_prevalence.tsv`) for chosen samples only, as dots (size = % of peaks with a site, filled = detected) or a heatmap, at a fixed point size: `--labels-file` (the same sample_id/label file as the chromosome heatmap) picks the samples and their order, families are the report's top-5-per-sample rule applied to those samples (`--top`, `--max-families`) or `--families F001,F007`, and `--highlight` shades chosen columns. `bin/plot_family_logos.py --samples a,b` likewise ranks the logo families on chosen samples only. `extra/plot_chrom_heatmap.R` redraws the report's peaks-per-chromosome heatmap (`tables/table01b_peaks_by_chromosome.tsv`) for a figure panel, at the size it will be printed so its text comes out at a fixed point size (`--width 5.75 --font 9`, Arial by default via `--family`). It measures the laid-out tiles with the real font: `--count-font auto` (default) picks the largest count size up to `--count-max` (6 pt) that fits a tile, `--x-angle auto` turns the chromosome names 90 degrees when they don't fit upright, and fixed sizes that don't fit are reported; `--labels-file` (columns sample_id, label) sets the row names and also which samples are drawn and their order, top to bottom as in the file (`--samples` overrides the selection), row names can also be given with `--labels a=Label,...`; chromosomes in genome order (1–22, X, Y). By default a bold Total column (each sample's peaks), Total row (each chromosome's peaks over the samples drawn) and grand total are added on grey tiles outside the colour scale (`--no-totals` to leave them out; `--total-font`); chromosome totals too wide for their tile are turned 90 degrees in a taller Total row. Chromosomes in table01b and in the report heatmap are now also in genome order.
 
 `R/plot_chrom_coverage.R` plots binned read coverage over a whole chromosome, a viral genome or a region, for one or more libraries, with optional annotation tracks: an ideogram from a cytoband file and CenSat arrays. Coverage comes from BAM files (via `samtools bedcov`), bigWig or bedGraph. BAM tracks can be shown as mean depth, per million reads, fold over the genome-wide mean, or log2 IP/control. `--crossrun <outdir> --samples a,b` takes the BAMs, controls, peaks, annotations and chromosome aliases from a run; add `--viral-bam` to plot a viral genome from the pipeline's viral BAMs. With many bins (a whole chromosome), bins narrower than a pixel are drawn faint; `--px-per-bin 2` widens the figure so each bin gets at least 2 pixels (PNG up to 32,767 pixels wide; `--dpi` sets the resolution); without `--bin` it picks the smallest bin (at least 10 bp) that fits and draws the figure at the full 32,767 pixels. The x-axis always labels both ends of the plotted region (to 0.01 of the unit, e.g. 248.39 Mb), with round-number ticks in between. `--label-pos left|center|right` moves each track's sample label along the top of its panel. `--label-top 10` numbers the 10 highest-scoring peaks in the plotted region in a band under each track's peak ticks (never on the coverage) (`--top-by score|signal|p|q`) and writes them to `<out>_top_peaks.tsv`. To show peaks ranked elsewhere instead (e.g. the genome-wide top peaks from `R/extract_top_peak_sequences.R`), `--mark-peaks <that TSV>` draws the listed peaks that fall in the plotted region with their own ranks, under the track named in the TSV, and `--peak-labels "1=text,3=text"` replaces the numbers with your text and draws only those ranks. `Rscript R/plot_peak_sequences.R --top-peaks <that TSV> --crossrun <outdir>` then draws the genome sequence in a 120 bp window around each summit as a coloured grid (A yellow, C green, G blue, T pink-red; 3560 px wide by default) and writes the sequences to a TSV. To bring out repeats: `--repeat-units` boxes every copy of each row's tandem repeat unit and names it; `--highlight TTCGNNNNANNCGGG` outlines motif matches on either strand; `--shared-kmer 8` fades everything except k-mers shared by at least half the rows; `--align` aligns the rows with MAFFT (reverse-complemented rows marked *) and fades bases that differ from their column's consensus. With `--align`, motif matches and repeat copies whose bases are split by alignment gaps are not boxed (logged; TSV columns `highlight_gapped`, `repeat_copies_drawn`). They can be combined. `Rscript R/plot_chrom_coverage.R --help` lists every option, for example:
 
@@ -232,12 +247,12 @@ Rscript R/plot_chrom_coverage.R --chrom chr9 --crossrun crossrun_out_human_broad
 
 **Q2. Peaks over repeats, centromeres and satellites**
 
-- `table03_repeat_enrichment`: observed, expected (mean of shuffles), SD, log2 O/E, z-score, empirical enrichment/depletion p and BH q, with the null settings recorded in each row.
-- `table03_log2oe_*`: wide matrices.
-- `table03b_censat_by_chromosome`: peaks per CenSat class per chromosome, summed over all samples.
-- `table03c_repeat_enrichment_vs_universe`: this sample vs all merged regions across samples (a LOLA-style stricter null).
-- `table03d_reads_in_repeats`: optional.
-- Figures: `fig04` O/E heatmaps, `fig05` CenSat composition, `fig06` CenSat by chromosome, `fig07` read-level heatmaps.
+- `table03a_repeat_enrichment`: observed, expected (mean of shuffles), SD, log2 O/E, z-score, empirical enrichment/depletion p and BH q, with the null settings recorded in each row.
+- `table03b_log2oe_censat`, `table03c_log2oe_repeatmasker`: wide matrices.
+- `table03d_censat_by_chromosome`: peaks per CenSat class per chromosome, summed over all samples.
+- `table03e_repeat_enrichment_vs_universe`: this sample vs all merged regions across samples (a LOLA-style stricter null).
+- `table03f_reads_in_repeats`: optional.
+- Figures: `fig03a` O/E heatmaps, `fig03b` CenSat composition, `fig03c` CenSat by chromosome, `fig03d` read-level heatmaps.
 
 **Q3. Similarity to known DNA-binding-protein motifs**
 
@@ -245,7 +260,7 @@ Rscript R/plot_chrom_coverage.R --chrom chr9 --crossrun crossrun_out_human_broad
 - `table04b_known_by_tf_class`: collapses redundant motifs by TF class. Supply `tf_class_table`, which `bin/fetch_jaspar_classes.py` can build for JASPAR IDs; otherwise motifs are grouped by TF name.
 - `table04c_family_known_matches`: top 5 known matches per family.
 - `table04d_sea_known_long`.
-- `table04e_module_tf_terms` / `table04f_module_tf_genes` and `fig20` (`R/31_known_tf_terms.R`): for each
+- `table04e_module_tf_terms` / `table04f_module_tf_genes` and `fig04c` (`R/31_known_tf_terms.R`): for each
   co-occupancy module (primary members; a family without a module on its own), the TF genes of the known motifs its
   family representatives match (Tomtom E ≤ `known_evalue`; JASPAR dimers `A::B` give both genes, each gene counts
   once) are tested for TF class and family (`tf_class_table`), GO biological process and Reactome terms
@@ -257,29 +272,29 @@ Rscript R/plot_chrom_coverage.R --chrom chr9 --crossrun crossrun_out_human_broad
   `python3 bin/fetch_tf_gene_sets.py --out resources/tf_gene_sets.tsv --keep-downloads resources/tf_gene_sets_src --log-dir logs`.
   GO comes from a dated release (`--go-release`, default 2026-08-05); Reactome only publishes its current release,
   so the file's MD5 and date are written into the table header and the downloads are kept for rebuilding.
-- Figures: `fig08` dot plot (a black ring marks samples where a de novo motif also matched), `fig09` class bar chart,
-  `fig20` module TF terms.
+- Figures: `fig04a` dot plot (a black ring marks samples where a de novo motif also matched), `fig04b` class bar chart,
+  `fig04c` module TF terms.
 
 **Q4. Recurrent regions and overlap**
 
-- `table05_recurrent_regions` (top N) and `table05_all_regions`. Per region: number of samples, distinct conditions, batches and levels of each condition variable, repeat/CenSat labels, nearest gene, input-peak overlap, and a `likely_artifact` flag.
-- `table05b_jaccard_matrix`, `table05c_hotspot_bins`.
-- Figures: `fig10` recurrence histogram, `fig11` Jaccard heatmap, `fig12` UpSet by `upset_group_var`, `fig13` genome-wide hotspot bins.
+- `table06b_recurrent_regions` (top N) and `table06a_all_regions`. Per region: number of samples, distinct conditions, batches and levels of each condition variable, repeat/CenSat labels, nearest gene, input-peak overlap, and a `likely_artifact` flag.
+- `table06c_jaccard_matrix`, `table06d_hotspot_bins`.
+- Figures: `fig06a` recurrence histogram, `fig06b` Jaccard heatmap, `fig06c` UpSet by `upset_group_var`, `fig06d` genome-wide hotspot bins.
 
 **Q5. Metadata effects**
 
-- `table06_sample_features`: one row per sample. Contains peak load, FRiP, HOMER composition, repeat/CenSat log2 O/E, motif family prevalence, and known-motif SEA enrichment.
-- `table06e_sample_clusters`: cluster of each sample from Ward hierarchical clustering of the scaled sample features, with the number of clusters chosen by mean silhouette width (2–8).
-- Figure: `fig16` PCA with a sample-cluster panel followed by one panel per covariate.
-- Covariate effects on binding are estimated by the binding models (steps 16–17, below). The earlier per-feature linear models, linear time trends, detection tests and PERMANOVA (`table06_metadata_effects`, `table06b`, `table06c`, `table06d`, `table07`, `table07b`, Figures 14–15) were removed; step 13 deletes their files from earlier runs.
+- `table07a_sample_features`: one row per sample. Contains peak load, FRiP, HOMER composition, repeat/CenSat log2 O/E, motif family prevalence, and known-motif SEA enrichment.
+- `table07b_sample_clusters`: cluster of each sample from Ward hierarchical clustering of the scaled sample features, with the number of clusters chosen by mean silhouette width (2–8).
+- Figure: `fig07a` PCA with a sample-cluster panel followed by one panel per covariate.
+- Covariate effects on binding are estimated by the binding models (steps 17–21, below). The earlier per-feature linear models, linear time trends, detection tests and PERMANOVA (`table06_metadata_effects`, `table06b`, `table06c`, `table06d`, `table07`, `table07b`, Figures 14–15) were removed; step 14 deletes their files from earlier runs.
 
-## DNA physical properties (step 23)
+## DNA physical properties (step 12)
 
 Off by default (`dna_physics.enabled`). For every motif family and every co-occupancy module (primary members),
-`steps/23_dna_physics.sh` asks whether the sites have unusual DNA physical properties:
-- **(a) background** (`table08_dna_physics_background`, Figure 21): the family's genome-wide sites against random
+`steps/12_dna_physics.sh` asks whether the sites have unusual DNA physical properties:
+- **(a) background** (`table05a_dna_physics_background`, Figure 5a): the family's genome-wide sites against random
   genome positions with the same GC distribution (GC of the 147-bp window, 2% bins);
-- **(b) bound** (`table08b_dna_physics_bound`, Figure 22): the family's in-peak sites (midpoint in a peak of any
+- **(b) bound** (`table05b_dna_physics_bound`, Figure 5b): the family's in-peak sites (midpoint in a peak of any
   sample) against its out-of-peak sites matched on CenSat class and GC. The motif is the same on both sides, so a
   difference describes the context of the bound sites.
 
@@ -293,15 +308,14 @@ GC is matched and not tested.
 Statistics: difference of means. Sites in one array are not independent, so p comes from a bootstrap over 10-Mb
 genome blocks (`resamples`, 999,999 by default): the smallest possible p is 1 / (resamples + 1) = 1e-6. The number
 of sites (`max_sites`) sets power, not this floor. Effect sizes: standardised difference and Cliff's delta. BH within
-each comparison, separately for families and modules. `table08c_dna_physics_sets` gives the set sizes and how many
+each comparison, separately for families and modules. `table05c_dna_physics_sets` gives the set sizes and how many
 sites could not be matched.
 
 Time: the per-family sets and features run `threads` families at a time; the bootstrap takes about 20 s per family
 or module and comparison at 999,999 resamples (about an hour for 70 families and 15 modules). NuPoP time is not yet
-measured: try `nucleosome_max_sites` on a few families first. A full run executes step 23 before the report (21);
-alone: `./run_all.sh config.yaml 23 23`, then `./run_all.sh config.yaml 21 21`.
+measured: try `nucleosome_max_sites` on a few families first. Alone: `./run_all.sh config.yaml 12 12`, then `./run_all.sh config.yaml 23 23` to rebuild the report.
 
-## Binding models (steps 16–20) and bin-size tuning
+## Binding models (steps 17–21) and bin-size tuning
 
 Binding is the mean per-base fragment coverage of a fixed-size genomic bin, as log2 IP over input (both per million fragments, plus ε = the 1st percentile of non-zero input). Bins tile every host nuclear chromosome from position 0 (BED, 0-based half-open). The old peak-window regression models (tables 08–12, Figures 17–20, `models:` block) were removed; a config that still has a `models:` block gets a warning and the block is ignored.
 
@@ -312,38 +326,38 @@ Binding is the mean per-base fragment coverage of a fixed-size genomic bin, as l
 
 The chosen size is the largest one for which it and every smaller size keep the median ratio ≥ 1 − `tuning.tolerance` in both groups (and for the motif effects). The record `<tuning.outdir>/bin_size.tsv` is reused by every later run: set `bins.tuning_record` to it (or set `bins.size` directly) and rerun step 0. Outputs: `bin_size.tsv`, `tuning_curves.tsv`, `tuning_summary.tsv`, `tuning_motif_effects.tsv`, `tuning_curves.png`.
 
-**Drift check.** With `bins.drift_check: true`, step 16 recomputes R(chosen)/R(floor) on `tuning.drift_chromosome` for the current samples and writes `work/bins/drift_check.tsv`; a median below 1 − tolerance prints a warning to retune.
+**Drift check.** With `bins.drift_check: true`, step 17 recomputes R(chosen)/R(floor) on `tuning.drift_chromosome` for the current samples and writes `work/bins/drift_check.tsv`; a median below 1 − tolerance prints a warning to retune.
 
-**Bin table (step 16).** `work/bins/w<size>/`: `manifest.tsv`, `classes.tsv`, `arrays.tsv`, per chromosome raw little-endian columns (`class.int16`, `array_id.int32`, `edge_dist.int32`, `repeat_frac.float32`, `mappability.float32`, `gc.float32`, `n_frac.float32`), `sites.tsv.gz` (family, chrom, bin, number of FIMO sites whose midpoint is in the bin; FIMO 1-based closed → 0-based midpoint), and one directory per library with `all`, `uniq` (MAPQ ≥ `bins.unique_mapq`; 255 = placed uniquely by Bowtie2 in `-k` mode), `h1`, `h2` and `fl` columns plus `library.json`. Fragments: proper pairs counted once from read 1 (`-f 66 -F 3852`), length ≤ `bins.insert_max`; single-end reads as reads (`-F 3844`). Annotation, FIMO and signal are cached and recomputed only when their inputs change. Step 16 needs the per-base mappability track from step 14 (`qc.write_mappability_track: true`) or `bins.mappability_bedgraph`.
+**Bin table (step 17).** `work/bins/w<size>/`: `manifest.tsv`, `classes.tsv`, `arrays.tsv`, per chromosome raw little-endian columns (`class.int16`, `array_id.int32`, `edge_dist.int32`, `repeat_frac.float32`, `mappability.float32`, `gc.float32`, `n_frac.float32`), `sites.tsv.gz` (family, chrom, bin, number of FIMO sites whose midpoint is in the bin; FIMO 1-based closed → 0-based midpoint), and one directory per library with `all`, `uniq` (MAPQ ≥ `bins.unique_mapq`; 255 = placed uniquely by Bowtie2 in `-k` mode), `h1`, `h2` and `fl` columns plus `library.json`. Fragments: proper pairs counted once from read 1 (`-f 66 -F 3852`), length ≤ `bins.insert_max`; single-end reads as reads (`-F 3844`). Annotation, FIMO and signal are cached and recomputed only when their inputs change. Step 17 needs the per-base mappability track from step 15 (`qc.write_mappability_track: true`) or `bins.mappability_bedgraph`.
 
-**Stage 0 (step 17).** `R/65_design.R` builds the sample-level design from `categorical_covariates` and `time_var` binned at `binding_models.time_bins`, for samples with both an IP and a control BAM: `tables/design_samples.tsv`, `design_estimability.tsv`, `design_associations.tsv`, `work/models/estimable_terms.tsv`, `work/models/design_matrix.tsv`.
+**Stage 0 (step 18).** `R/65_design.R` builds the sample-level design from `categorical_covariates` and `time_var` binned at `binding_models.time_bins`, for samples with both an IP and a control BAM: `tables/table09a_design_samples.tsv`, `table09b_design_estimability.tsv`, `table09c_design_associations.tsv`, `work/models/estimable_terms.tsv`, `work/models/design_matrix.tsv`.
 
-Step numbers changed when the models were added: the report is now step 21 (was 18) and the extra figures step 22 (was 19).
+Step numbers changed in December 2026 (see "Numbering" above): the report is always the last step (23).
 
 **Settings.** Everything is under `binding_models` in `config.yaml`; the bin size comes from `bins.size` or `bins.tuning_record` (step 0 writes it to `work/config.env`), so the models always run on the bin table of that size.
-- `terms`: `auto` (every level step 17 marks estimable) or a list of covariates, e.g. `[virus, cgas_construct]`, which uses their estimable levels. A covariate with no estimable level (aliased, or one level only) stops steps 19–20 with step 17's reason.
-- `families`: `detected` (detected in at least one sample in table02, at most `max_families`, ordered by samples detected then median % of peaks), `all`, or a list of family ids.
+- `terms`: `auto` (every level step 18 marks estimable) or a list of covariates, e.g. `[virus, cgas_construct]`, which uses their estimable levels. A covariate with no estimable level (aliased, or one level only) stops steps 20–21 with step 18's reason.
+- `families`: `detected` (detected in at least one sample in table02c, at most `max_families`, ordered by samples detected then median % of peaks), `all`, or a list of family ids.
 - `count_transform`: motif term per bin, `log2p1` = log2(1 + sites) (default), `raw`, `presence`.
 - `model_classes`: the repeat classes of the per-class fits and of the class strata in `pooled_adjusted`, by bin midpoint. `censat` (default): each CenSat class, plus `outside_censat` for every other bin; RepeatMasker is not used. `censat_repeatmasker`: bins outside CenSat take their RepeatMasker class (e.g. LINE, SINE), and bins in neither are `none`.
-- Bin filter: N fraction ≤ `max_n_frac`, finite GC and mappability, not in `work/annot/exclude.bed` (blacklist), inside `include.bed` if given (bin midpoint), and input per million fragments ≥ the `input_min_quantile` quantile of non-zero input. Counts at every filter are in `models_level1_info`.
+- Bin filter: N fraction ≤ `max_n_frac`, finite GC and mappability, not in `work/annot/exclude.bed` (blacklist), inside `include.bed` if given (bin midpoint), and input per million fragments ≥ the `input_min_quantile` quantile of non-zero input. Counts at every filter are in `table09e_models_level1_info`.
 - Strata: GC in `gc_bins` quantile bins × mappability cut at `mappability_breaks`. Clusters for standard errors: satellite arrays, and `nonarray_block` bp blocks elsewhere; a fit with fewer than `min_clusters` clusters gets heteroskedasticity-robust standard errors instead.
 - `seed` (default 7) fixes the validation folds and the similarity subsample and permutations.
 
-**Level 1 (step 18).** For each modelled sample and read version (`arms`: `all`, `uniq`), `R/70_level1.R` regresses binding on every family's motif term within strata (fixest `feols`):
+**Level 1 (step 19).** For each modelled sample and read version (`arms`: `all`, `uniq`), `R/70_level1.R` regresses binding on every family's motif term within strata (fixest `feols`):
 - `per_class`: one fit per repeat class with at least `min_bins_per_class` bins;
 - `pooled_adjusted`: all classes, strata = class × GC × mappability (bins compared within their class);
 - `pooled_unadjusted`: all classes, strata = GC × mappability only. The difference to `pooled_adjusted` shows how much of a motif's apparent effect is its prevalence in highly bound repeats.
 - Held-out arrays (`validation_arms`): in CenSat classes with at least `validation_folds` arrays, arrays are split into folds; `delta_mse` is the held-out error without the family minus with it.
 
-With `level1_mode: slurm` (default), step 18 writes `work/models/level1_tasks_todo.tsv`, prints `sbatch --array=1-N models/level1.sbatch config.yaml <todo>` and stops (exit 2). Submit that from the bundle directory, wait for the array to finish, then rerun `./run_all.sh config.yaml 18`: finished tasks are skipped and the run carries on. A task reruns when its output is older than the bin table, the design matrix or the config. Size `models/level1.sbatch` (`--cpus-per-task`, `--mem`) from the benchmark below and set `level1_threads` to the CPUs. `level1_mode: inline` runs the tasks inside step 18 (small data, tests).
+With `level1_mode: slurm` (default), step 19 writes `work/models/level1_tasks_todo.tsv`, prints `sbatch --array=1-N models/level1.sbatch config.yaml <todo>` and stops (exit 2). Submit that from the bundle directory, wait for the array to finish, then rerun `./run_all.sh config.yaml 19`: finished tasks are skipped and the run carries on. A task reruns when its output is older than the bin table, the design matrix or the config. Size `models/level1.sbatch` (`--cpus-per-task`, `--mem`) from the benchmark below and set `level1_threads` to the CPUs. `level1_mode: inline` runs the tasks inside step 19 (small data, tests).
 
-**With `bins.size` set, the modelling runs through.** Setting `bins.size` in the config means the bin tuning is decided (a size taken only from `bins.tuning_record` does not count). Step 18 then submits the array job itself from the bundle directory with `sbatch --wait --job-name=level1_<outdir checksum> --array=1-N models/level1.sbatch …`, using that script's `#SBATCH` resources, and waits. When the job ends it checks that every submitted task's `info.tsv` says done or skipped; if the job's exit code is non-zero or any task is missing, step 18 lists them and fails, and `run_all.sh` stops there. Otherwise the run continues to steps 19–22. Step 18 refuses to submit while a job with the same name is queued or running, so a rerun after the head job was lost cannot start a second array writing the same files. The head job holds its own allocation while it waits, so size it for the inline steps, not for Level 1. Without a tuning record the step 16 drift check is skipped (it needs the record), as before.
+**With `bins.size` set, the modelling runs through.** Setting `bins.size` in the config means the bin tuning is decided (a size taken only from `bins.tuning_record` does not count). Step 19 then submits the array job itself from the bundle directory with `sbatch --wait --job-name=level1_<outdir checksum> --array=1-N models/level1.sbatch …`, using that script's `#SBATCH` resources, and waits. When the job ends it checks that every submitted task's `info.tsv` says done or skipped; if the job's exit code is non-zero or any task is missing, step 19 lists them and fails, and `run_all.sh` stops there. Otherwise the run continues to steps 20–23. Step 19 refuses to submit while a job with the same name is queued or running, so a rerun after the head job was lost cannot start a second array writing the same files. The head job holds its own allocation while it waits, so size it for the inline steps, not for Level 1. Without a tuning record the step 17 drift check is skipped (it needs the record), as before.
 
-**Levels 2–3 (step 19).** `R/72_levels23.R` combines each family's per-sample effects with a random-effects meta-analysis (metafor `rma`, REML; fixed effect when k < 3), and regresses them on the design terms (meta-regression). Effects are then shrunk with ashr (normal mixture) within read version × model (× term), giving `shrunk`, `lfsr` and a rank. Tables `models_motif_effects`, `models_condition_effects`, `models_before_after`, `models_read_version_agreement`, `models_validation(_by_sample)`; figures mod01–mod05.
+**Levels 2–3 (step 20).** `R/72_levels23.R` combines each family's per-sample effects with a random-effects meta-analysis (metafor `rma`, REML; fixed effect when k < 3), and regresses them on the design terms (meta-regression). Effects are then shrunk with ashr (normal mixture) within read version × model (× term), giving `shrunk`, `lfsr` and a rank. Tables `table09f_models_motif_effects`, `table09g_models_condition_effects`, `table09h_models_before_after`, `table09k_models_read_version_agreement`, `table09i_models_validation(_by_sample)`; figures fig09a–fig09e.
 
-**Similarity (step 20).** `R/74_similarity.R` correlates bin-level binding between every pair of samples (bins passing the filters in all samples, CenSat and other bins separately, at most `similarity_max_bins`), scales r by each sample's split-half ceiling (Spearman–Brown), and tests the design terms on 1 − scaled r with PERMANOVA (vegan `adonis2`, marginal, `permutations`) and a one-way ICC per covariate. Figures mod06–mod07.
+**Similarity (step 21).** `R/74_similarity.R` correlates bin-level binding between every pair of samples (bins passing the filters in all samples, CenSat and other bins separately, at most `similarity_max_bins`), scales r by each sample's split-half ceiling (Spearman–Brown), and tests the design terms on 1 − scaled r with PERMANOVA (vegan `adonis2`, marginal, `permutations`) and a one-way ICC per covariate. Figures fig09f–fig09g.
 
-**Not implemented.** The fragment-length (`fl`) sensitivity version is computed by step 16 but not modelled.
+**Not implemented.** The fragment-length (`fl`) sensitivity version is computed by step 17 but not modelled.
 
 **Tests.** `tests/run_model_test.sh` builds synthetic bins with planted effects (`tests/make_model_test_data.py`) and checks that the models recover them: a motif effect and its change with a condition, a motif acting only outside satellites, a null motif, and a motif that looks strong only because its sites sit in satellites (removed by `pooled_adjusted`). Effects are recovered at about 80% of the planted value because of ε in the binding definition (see above).
 
@@ -351,7 +365,7 @@ With `level1_mode: slurm` (default), step 18 writes `work/models/level1_tasks_to
 
 ## MEME Suite 5.5.4 and later
 
-From version 5.5.4, FIMO (and SEA from 5.5.5) read FASTA headers of the form `name::chrom:start-end`, as written by `bedtools getfasta -name`, as genomic coordinates: they report the chromosome as the sequence name and genome positions as site positions. The bundle therefore writes headers that contain only the window name, passes `--no-pgc` to FIMO and SEA when the installed version supports it, and stops with an error if FIMO reports names that are not the scanned windows. Outputs of steps 03, 05 and 16 carry a format stamp, so a bundle update that changes sequence naming reruns them automatically. Results produced by earlier versions of the bundle with MEME 5.5.4+ (motif prevalence, spacing, sites in repeats, step 16–17 motif counts) should be regenerated from step 3.
+From version 5.5.4, FIMO (and SEA from 5.5.5) read FASTA headers of the form `name::chrom:start-end`, as written by `bedtools getfasta -name`, as genomic coordinates: they report the chromosome as the sequence name and genome positions as site positions. The bundle therefore writes headers that contain only the window name, passes `--no-pgc` to FIMO and SEA when the installed version supports it, and stops with an error if FIMO reports names that are not the scanned windows. Outputs of steps 03, 05 and 17 carry a format stamp, so a bundle update that changes sequence naming reruns them automatically. Results produced by earlier versions of the bundle with MEME 5.5.4+ (motif prevalence, spacing, sites in repeats, step 17–18 motif counts) should be regenerated from step 3.
 
 ## Motif discovery with control-library sequences
 
@@ -395,10 +409,10 @@ Step 02 first runs the chosen engine's tools on a tiny input and stops with a cl
 
 ## Quality control
 
-- **Mappability.** GenMap computes, for every 150-mer (`qc.mappability_k`), whether it occurs once in the genome (both strands, no mismatches). Each base's mappability is the fraction of the k-mers covering it that are single-copy. These per-base values are summarised over every base of each CenSat class (`qc02_censat_mappability_stats`) and over every peak. Peak mappability is related to peak score and CenSat class by linear models (`qc01_peak_mappability_models`). Per class, the relation between score and mappability is measured with Spearman's rho computed within each sample (`qc01d_mappability_score_rho_by_sample`; classes need at least `qc.score_rho_min_peaks`, default 10, peaks in a sample). `qc01c_mappability_score_by_censat` summarises those per-sample values per class (median, range, how many samples are positive or negative) and tests them against 0 with a two-sided Wilcoxon signed-rank test across samples, BH across classes. The samples are the replicates, not the peaks, and a class needs at least `qc.score_rho_min_samples` (default 5) samples to be tested. The smallest p the test can give is 2^(1 - n) for n samples (`min_possible_p`), so with few samples no class can reach a small q. Samples that share an input or a cell line are not fully independent, so treat q as a guide. QC figure 1 puts each peak's score on a percentile scale within its own sample, so samples are comparable, and shows per class the density of peaks with the median and interquartile range of mappability per score decile, labelled with the per-sample rho summary. QC figure 2 shows violins of peak mappability per class, against each class's genome-wide median. Indexing the genome is a one-off (about an hour for a human genome); keep the index via `qc.genmap_index`, or skip GenMap entirely by supplying a k-mer bedGraph in `qc.mappability_bedgraph`. Processing needs about 3 GB of RAM for the largest chromosome. The per-base track is written to `work/qc/mappability_k150.bedgraph.gz`.
-- **Insert sizes.** For every IP and control library, fragments whose midpoint lies in each CenSat class are counted by length, plus a random sample of fragments outside CenSat (`qc.insert_genome_fraction`). The output is one figure per IP sample comparing it with its control (QC figure 3), a summary of median shifts (QC figure 4), and `qc03_insert_size_stats`. Single-end libraries are reported and skipped.
-- **Strand balance and read stacking** (QC figure 5, `qc05_peak_strand_stacking_by_censat`). For every peak, read 1 start positions give strand imbalance, start-site diversity relative to random placement, and the share of reads at the most-used start, compared between CenSat classes and peaks outside CenSat. Strand-biased, stacked peaks in repeats are likely alignment artifacts.
-- **Position within arrays** (QC figure 6, `qc06_array_edge_distance_by_censat`). Distance from each summit to the nearest edge of its CenSat array, compared with random positions in the same arrays by Kolmogorov–Smirnov test. Pile-ups at array edges are a hallmark of mapping artifacts at unique/repeat boundaries.
+- **Mappability.** GenMap computes, for every 150-mer (`qc.mappability_k`), whether it occurs once in the genome (both strands, no mismatches). Each base's mappability is the fraction of the k-mers covering it that are single-copy. These per-base values are summarised over every base of each CenSat class (`table08e_censat_mappability_stats`) and over every peak. Peak mappability is related to peak score and CenSat class by linear models (`table08a_peak_mappability_models`). Per class, the relation between score and mappability is measured with Spearman's rho computed within each sample (`table08d_mappability_score_rho_by_sample`; classes need at least `qc.score_rho_min_peaks`, default 10, peaks in a sample). `table08c_mappability_score_by_censat` summarises those per-sample values per class (median, range, how many samples are positive or negative) and tests them against 0 with a two-sided Wilcoxon signed-rank test across samples, BH across classes. The samples are the replicates, not the peaks, and a class needs at least `qc.score_rho_min_samples` (default 5) samples to be tested. The smallest p the test can give is 2^(1 - n) for n samples (`min_possible_p`), so with few samples no class can reach a small q. Samples that share an input or a cell line are not fully independent, so treat q as a guide. Figure 8a puts each peak's score on a percentile scale within its own sample, so samples are comparable, and shows per class the density of peaks with the median and interquartile range of mappability per score decile, labelled with the per-sample rho summary. Figure 8b shows violins of peak mappability per class, against each class's genome-wide median. Indexing the genome is a one-off (about an hour for a human genome); keep the index via `qc.genmap_index`, or skip GenMap entirely by supplying a k-mer bedGraph in `qc.mappability_bedgraph`. Processing needs about 3 GB of RAM for the largest chromosome. The per-base track is written to `work/qc/mappability_k150.bedgraph.gz`.
+- **Insert sizes.** For every IP and control library, fragments whose midpoint lies in each CenSat class are counted by length, plus a random sample of fragments outside CenSat (`qc.insert_genome_fraction`). The output is one figure per IP sample comparing it with its control (extra figures in `extra/insert_sizes/`), a summary of median shifts (Figure 8d), and `table08f_insert_size_stats`. Single-end libraries are reported and skipped.
+- **Strand balance and read stacking** (Figure 8e, `table08g_peak_strand_stacking_by_censat`). For every peak, read 1 start positions give strand imbalance, start-site diversity relative to random placement, and the share of reads at the most-used start, compared between CenSat classes and peaks outside CenSat. Strand-biased, stacked peaks in repeats are likely alignment artifacts.
+- **Position within arrays** (Figure 8f, `table08h_array_edge_distance_by_censat`). Distance from each summit to the nearest edge of its CenSat array, compared with random positions in the same arrays by Kolmogorov–Smirnov test. Pile-ups at array edges are a hallmark of mapping artifacts at unique/repeat boundaries.
 - **Reuse.** All QC results reuse step 01's peaks and annotation and step 06's peak CenSat labels.
 
 ## Utilities
@@ -407,7 +421,7 @@ Step 02 first runs the chosen engine's tools on a tiny input and stops with a cl
 
 **One-off pie comparisons.** `extra/compare_pies.R config.yaml comparisons.tsv` (or `sbatch extra/compare_pies.sbatch config.yaml comparisons.tsv`) draws pies side by side for hand-defined groups of samples, e.g. `extra/comparisons_cgas.tsv` (A549 vs THP1, THP1 Flag-cGAS vs endogenous, THP1 IAV vs HSV-1). Each row is `comparison`, `group`, `filter` (`column=value`, `;` = and, `|` = or). Output in `extra/pies/compare/`: peaks per host chromosome, IP coverage as RPKM shares (when step 9 has run) and a members table. Groups are pooled by summing; `--equal-weight` averages per-sample shares instead. Not part of `run_all.sh`.
 
-**Motif family logos.** `python3 bin/plot_family_logos.py --crossrun <outdir> --top 5` draws the representative motif of the top families as sequence logos (bits, A green, C blue, G yellow, T red, numbered pink circles, as in the cGAS figure). Families are ranked from `table02_motif_prevalence` by the number of samples in which they are detected (`--rank-by detected`, the default; or `prevalence`, `denovo`, `sea`), optionally on `--samples` only; `--families F001,F007` draws chosen families. A TSV next to the figure lists the families and their statistics. Needs matplotlib and logomaker.
+**Motif family logos.** `python3 bin/plot_family_logos.py --crossrun <outdir> --top 5` draws the representative motif of the top families as sequence logos (bits, A green, C blue, G yellow, T red, numbered pink circles, as in the cGAS figure). Families are ranked from `table02c_motif_prevalence` by the number of samples in which they are detected (`--rank-by detected`, the default; or `prevalence`, `denovo`, `sea`), optionally on `--samples` only; `--families F001,F007` draws chosen families. A TSV next to the figure lists the families and their statistics. Needs matplotlib and logomaker.
 
 **Pies for a figure panel.** `Rscript extra/redraw_pies.R <pie>.tsv --ncol 4 --width 8 --height 1.75 --font 4.5` redraws any pie TSV written by step 22 or `extra/compare_pies.R` without a legend: slices of at least `--inside-min` % (default 6) are labelled inside, smaller ones outside with the chromosome and percentage, stacked so they never overlap.
 
@@ -443,7 +457,7 @@ motifs that do not look alike are never merged. Step 04 (`R/04_cluster_families.
    - Degenerate motifs (mostly N/S/W) resemble almost everything, so they would bridge unrelated motifs.
    - Mean information per column is deliberately not used: it would drop gapped motifs (CTCF with its upstream
      module) and GC-rich motifs whose informative columns are strong.
-   - Dropped motifs are listed in `work/motifs/dropped_low_information.tsv` and `tables/table01c_dropped_motifs.tsv`,
+   - Dropped motifs are listed in `work/motifs/dropped_low_information.tsv` and `tables/table02b_dropped_motifs.tsv`,
      and stay in `xstreme_motifs.tsv`.
 2. **Pair similarity.** Tomtom (`-dist family_tomtom_dist`, default pearson; min overlap 5) is run all-vs-all.
    - d = min(1, E / `family_evalue`), counted only when the alignment covers ≥ `family_min_overlap_frac` (0.5) of
@@ -466,7 +480,7 @@ bash run_all.sh config.yaml 0 2                                  # setup, inputs
 mkdir -p logs && sbatch tune/tune_families.sbatch config.yaml     # or: bash tune/tune_families.sh config.yaml
 # read <outdir>/family_tuning/family_tuning.png and family_tuning_grid.tsv, then paste the values from
 # <outdir>/family_tuning/recommended_config.yaml into the config's motifs: block
-bash run_all.sh config.yaml 3                                    # the rest of the pipeline (steps 3-22)
+bash run_all.sh config.yaml 3                                    # the rest of the pipeline (steps 3-23)
 ```
 
 `tune/tune_families.sh` changes nothing in the run. Its output goes to `<outdir>/family_tuning/` and its log to
@@ -506,15 +520,15 @@ log says so and the least-bad one is recommended.
 **Co-occupancy modules (default) or merging.**
 - **Modules** (`family_cooccupancy_mode: modules`, default): step 05 groups the final families by where their sites
   fall, without merging anything:
-  - `module_id`, `module_size` and `module_families` in `table02_repeat_likeness`;
-  - every pair in `table02d_family_modules`;
-  - Figure 17.
+  - `module_id`, `module_size` and `module_families` in `table02e_repeat_likeness`;
+  - every pair in `table02h_family_modules`;
+  - Figure 2d.
 
   A module records that families occur at the same places (for example neighbouring pieces of one satellite
   monomer); the families are still analysed separately.
 
   `motifs.family_modules.method: leiden` (default) builds the modules from combined evidence:
-  - per pair (`bin/module_evidence.py`, `table02d`), each on [0, 1]:
+  - per pair (`bin/module_evidence.py`, `table02h`), each on [0, 1]:
     - `periodicity`: correlation of the two families' spacing histograms from the wide-window scan
       (`spacing_flank`): families from the same tandem repeat share its period;
     - `cooccupancy`: sharing `cooccupancy_bin` (1 kb) genome bins, a site counting in the bin of its midpoint.
@@ -536,7 +550,7 @@ log says so and the least-bad one is recommended.
   - a family is also a secondary member of another module when its mean similarity to that module is ≥
     `secondary_frac` (0.8) × its mean similarity to its own module; secondary memberships also enter the Dfam
     module test;
-  - it needs the genome-wide FIMO scans (shared with the genome-site tables and step 16) and R igraph.
+  - it needs the genome-wide FIMO scans (shared with the genome-site tables and step 17) and R igraph.
     Expect a few minutes for about 50 families once the scans exist.
 
   `method: linkage` keeps the earlier rule: peak-window co-occupancy, average linkage cut at
@@ -572,7 +586,7 @@ own reverse complement, at every offset covering ≥ 75% of the motif.
     called palindromic.
   - On 200 random synthetic motifs the false-positive rate was 2.5% at p < 0.05.
 - **Flag:** `palindrome_q` is BH over the families; `palindromic` = q < `motifs.palindrome_max_q` (0.05).
-- All are columns of `table02_repeat_likeness`.
+- All are columns of `table02e_repeat_likeness`.
 
 *Do peaks hold DNA that can fold into a hairpin?* With `inverted_repeats.enabled`, step 05 runs EMBOSS `einverted`
 (`emboss` in `environment.yml`) on every sample's peak windows and on two references:
@@ -590,8 +604,8 @@ How it works:
   - peaks vs their shuffles: exact McNemar test on the paired windows;
   - peaks vs background: Fisher's exact test;
   - BH across samples.
-- **Output:** per sample in `table02e`; per CenSat class (all samples pooled, class at the window midpoint) in
-  `table02f`; Figure 18.
+- **Output:** per sample in `table02k`; per CenSat class (all samples pooled, class at the window midpoint) in
+  `table02l`; Figure 2e.
 - **Per repeat:** every inverted repeat with its genomic span (BED), arms, loop and score is in
   `work/scan/<sample>.ir_list.tsv.gz`.
 - Changing an `inverted_repeats` setting reruns only this part of step 05.
@@ -712,7 +726,7 @@ Outputs go to `<outdir>/extra/oligo_activation/` (or `--out`):
 **DNA physical properties of the oligos** (`extra/oligo_activation/oligo_dna_physics.R`; cluster login node or
 laptop, crossrun environment active; seconds to minutes). Reads `oligo_activation.tsv` from the run above and
 correlates each oligo's DNA shape (DNAshapeR), GC, CpG o/e, 10-bp A/T periodicity and, when every oligo is at least
-147 bp, NuPoP nucleosome occupancy (the same features as pipeline step 23) with the median activation rank, which is
+147 bp, NuPoP nucleosome occupancy (the same features as pipeline step 12) with the median activation rank, which is
 taken on the replicate-averaged log2 folds. Spearman rho with a permutation p (99,999 permutations by default) and
 BH over features; rho < 0 means the feature is higher in oligos that activate more. With a few dozen oligos this is
 exploratory, and GC correlates with several shape features, so check the GC row first.
@@ -727,6 +741,8 @@ next to the activation table (`--out` to change).
 ```bash
 bash tests/run_test.sh /tmp/crossrun_test
 ```
+
+`python3 bin/check_names.py` checks, without running anything, that every table the code writes has a data-dictionary entry (and no entry is stale), that table and figure names follow the section numbering, and that `report/figures.yaml` matches the figures the code draws. Run it after adding or renaming an output.
 
 This builds a synthetic genome with planted satellites, a CENP-B-box array, and ETS sites, plus 10 fake pipeline runs. Satellite enrichment rises with time in the WT-construct series only. The whole bundle then runs on it, with stub `fimo`/`tomtom`/`sea` that do exact consensus matching. The stubs exercise the plumbing only; they are not substitutes for MEME Suite. Before the main run it runs the bin-size tuning at test scale (chromosomes chr1–chr2, sizes 50–1000 bp) and then checks the bin table (coverage halves add up, unique ≤ all, GC in 0–1, CenSat bins classed), the tuning record, the drift check and the Stage 0 design tables. `tests/test_retention.R` checks the tuning measure on a planted 400 bp signal. `tests/test_palindrome.py` checks the palindrome score and its shuffle test. `tests/test_genome_sites.py` checks the genome-wide site counts (class boundaries, merged peaks, palindromes, excluded contigs, totals equal to the bin table). `tests/test_inverted_repeats.py` runs the real `einverted` on a planted stem-loop and an (AT)n stretch. Both run inside `tests/run_test.sh`, which therefore needs EMBOSS. `tests/test_family_clustering.R` checks the family rules (complete linkage, overlap and information gates).
 `bash tests/test_family_tuning.sh [dir]` runs the family tuning on a synthetic run with a known answer:

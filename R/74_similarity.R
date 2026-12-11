@@ -1,4 +1,4 @@
-## Binding models: similarity between samples (step 20).
+## Binding models: similarity between samples (step 21).
 ## Binding (log2 IP/input) of every modelled sample in one read version (binding_models.similarity_arm) on the bins that
 ## pass the filters in every sample, separately for CenSat bins and all other bins (at most similarity_max_bins of each,
 ## sampled with binding_models.seed). For each pair: Pearson correlation r_ij. Each sample's ceiling is its split-half
@@ -7,8 +7,8 @@
 ## Similarity by condition, on the distance 1 - scaled similarity:
 ##   PERMANOVA (vegan::adonis2, binding_models.permutations, marginal test of each model term)
 ##   one-way ICC per covariate: (MSB - MSW) / (MSB + (n0 - 1) MSW) from the same sums of squares, and its R2
-## Outputs: tables/models_similarity_pairs.tsv, models_similarity_ceilings.tsv, models_similarity_permanova.tsv,
-##          models_similarity_icc.tsv; figures/mod06_similarity_<group>.png, mod07_similarity_by_condition.png
+## Outputs: tables/table09l_models_similarity_pairs.tsv, table09m_models_similarity_ceilings.tsv, table09n_models_similarity_permanova.tsv,
+##          table09o_models_similarity_icc.tsv; figures/fig09f_similarity_<group>.png, fig09g_similarity_by_condition.png
 here <- dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE)))
 source(file.path(here, "utils.R")); source(file.path(here, "bin_io.R")); source(file.path(here, "models_lib.R"))
 cfg <- args_config(); s <- bm_settings(cfg)
@@ -66,7 +66,7 @@ for (g in names(IDX)) {
   h <- vapply(sm, function(x) { a <- H1[[g]][[x]]; b2 <- H2[[g]][[x]]; k <- is.finite(a) & is.finite(b2); if (sum(k) < 100) NA_real_ else cor(a[k], b2[k]) }, numeric(1))
   cl <- 2 * h / (1 + h)
   ## a sample whose two read halves do not correlate positively has no usable ceiling: it is kept in the r table but
-  ## left out of scaled similarity and the tests on it (listed here and in models_similarity_ceilings$status)
+  ## left out of scaled similarity and the tests on it (listed here and in table09m_models_similarity_ceilings$status)
   rel <- is.finite(cl) & cl > 0
   ceil[[g]] <- data.table(group = g, sample_id = sm, split_half_r = h, ceiling = cl, n_bins = length(idx),
                           status = fifelse(rel, "used", "left out of scaled similarity: split-half r <= 0 or fewer than 100 bins with both input halves passing"))
@@ -101,9 +101,9 @@ for (g in names(IDX)) {
   }
 }
 r4 <- function(x) { x <- rbindlist(x, fill = TRUE); for (c in names(x)) if (is.double(x[[c]])) set(x, j = c, value = signif(x[[c]], 4)); x }
-wt(r4(pairs), cfg, "models_similarity_pairs"); wt(r4(ceil), cfg, "models_similarity_ceilings")
-if (length(perm)) wt(r4(perm), cfg, "models_similarity_permanova")
-if (length(icc)) wt(r4(icc), cfg, "models_similarity_icc")
+wt(r4(pairs), cfg, "table09l_models_similarity_pairs"); wt(r4(ceil), cfg, "table09m_models_similarity_ceilings")
+if (length(perm)) wt(r4(perm), cfg, "table09n_models_similarity_permanova")
+if (length(icc)) wt(r4(icc), cfg, "table09o_models_similarity_icc")
 for (g in names(mats)) {
   S <- mats[[g]]; sg <- used[[g]]; dimnames(S) <- list(short_id(sg), short_id(sg))
   ann <- sample_annotation(cfg, meta[match(sg, sample_id)], sg); rownames(ann) <- short_id(sg)
@@ -111,14 +111,14 @@ for (g in names(mats)) {
   save_pheatmap(function() pheatmap(S, annotation_col = ann, fontsize = 8, color = colorRampPalette(c("#f7f7f7", "#2a78d6", "#0c447c"))(50),
                                     main = sprintf("Scaled similarity of binding, %s bins", if (g == "censat") "CenSat" else "other"),
                                     cellwidth = 0.3 * 72, cellheight = 0.3 * 72),
-                cfg, paste0("mod06_similarity_", g), width = w, height = h)
-  fig_note(cfg, paste0("mod06_similarity_", g), sprintf("%d samples, %d bins, %s reads.%s", length(sg), ceil[[g]]$n_bins[1], arm, if (length(sg) < length(sm)) sprintf(" %d sample(s) with split-half r <= 0 left out.", length(sm) - length(sg)) else ""))
+                cfg, paste0("fig09f_similarity_", g), width = w, height = h)
+  fig_note(cfg, paste0("fig09f_similarity_", g), sprintf("%d samples, %d bins, %s reads.%s", length(sg), ceil[[g]]$n_bins[1], arm, if (length(sg) < length(sm)) sprintf(" %d sample(s) with split-half r <= 0 left out.", length(sm) - length(sg)) else ""))
 }
 if (length(icc)) {
   ic <- rbindlist(icc)
   p7 <- ggplot(ic, aes(covariate, R2, fill = group)) + geom_col(position = position_dodge(0.8), width = 0.7) +
     scale_fill_manual(values = c(censat = "#eb6834", other = "#2a78d6"), labels = c(censat = "CenSat bins", other = "Other bins"), name = NULL) +
     labs(x = NULL, y = "Share of between-sample variation (one-way R2)", title = "Similarity of binding explained by each condition") + theme_x(9)
-  save_plot(p7, cfg, "mod07_similarity_by_condition", max(5, 2 + 0.8 * uniqueN(ic$covariate)), 4.5)
-  fig_note(cfg, "mod07_similarity_by_condition", sprintf("%d covariates; %d permutations.", uniqueN(ic$covariate), s$permutations))
+  save_plot(p7, cfg, "fig09g_similarity_by_condition", max(5, 2 + 0.8 * uniqueN(ic$covariate)), 4.5)
+  fig_note(cfg, "fig09g_similarity_by_condition", sprintf("%d covariates; %d permutations.", uniqueN(ic$covariate), s$permutations))
 }

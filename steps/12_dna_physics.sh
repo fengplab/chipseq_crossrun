@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Step 23: DNA physical properties of the motif families' sites (dna_physics; off unless dna_physics.enabled).
-# Runs before the report in a full run (run_all.sh lists it ahead of step 21); on its own: run_all.sh CFG 23 23, then 21.
+# Step 12: DNA physical properties of the motif families' sites (dna_physics; off unless dna_physics.enabled).
+# On its own: run_all.sh CFG 12 12, then run_all.sh CFG 23 23 to rebuild the report.
 #   (a) background: each family's genome-wide sites vs GC-matched random genome positions
 #   (b) bound:      each family's in-peak sites vs its out-of-peak sites matched on CenSat class x GC
 # per family (THREADS at a time; cached by a stamp of inputs and settings):
@@ -8,8 +8,8 @@
 #   R/dna_physics_features.R  -> work/dna_physics/<family>.features.tsv (DNAshapeR, NuPoP, A/T periodicity, GC, CpG)
 # then, for all families and co-occupancy modules:
 #   bin/dna_physics_test.py   -> work/dna_physics/tests.tsv (block bootstrap, p floor 1 / (resamples + 1))
-#   R/80_dna_physics.R        -> tables/table08_dna_physics_background, table08b_dna_physics_bound, table08c_dna_physics_sets;
-#                                figures/fig21_dna_physics_background, fig22_dna_physics_bound
+#   R/80_dna_physics.R        -> tables/table05a_dna_physics_background, table05b_dna_physics_bound, table05c_dna_physics_sets;
+#                                figures/fig05a_dna_physics_background, fig05b_dna_physics_bound
 # Needs the genome-wide FIMO scans (bin/genome_fimo.sh, run here if missing), work/peaks/*.bed5 and
 # work/annot/censat.class.bed (step 01).
 source "$1"; source "$(dirname "$0")/../bin/lib.sh"

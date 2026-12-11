@@ -185,6 +185,31 @@ def find_peaks(res, aligner, ptype, s):
     return "", s
 
 
+def remove_renamed_outputs(outdir):
+    """Delete tables and figures written under names that report/renamed_outputs.tsv lists as renamed.
+
+    Tables and figures are numbered by report section since December 2026. Their steps rewrite them under the new
+    names, so the old-named copies from earlier runs would only sit beside them. Tables: exact names; figures: every
+    file starting with '<old prefix>_' (old prefixes have no section letter, so they never match a new name)."""
+    spec = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "report", "renamed_outputs.tsv")
+    with open(spec) as fh:
+        rows = list(csv.DictReader((l for l in fh if not l.startswith("#")), delimiter="\t"))
+    gone = []
+    for r in rows:
+        if r["kind"] == "table":
+            pats = [os.path.join(outdir, "tables", glob.escape(r["old"]) + ".tsv")]
+        else:
+            pats = [os.path.join(outdir, "figures", glob.escape(r["old"]) + "_*")]
+        for p in pats:
+            for f in glob.glob(p):
+                os.remove(f)
+                gone.append(os.path.basename(f))
+    if gone:
+        print(f"[setup] removed {len(gone)} outputs from earlier runs that now have section-numbered names "
+              f"(see report/renamed_outputs.tsv), e.g. {', '.join(sorted(gone)[:3])}", file=sys.stderr)
+    return gone
+
+
 def main():
     if len(sys.argv) != 2:
         die("usage: 00_setup.py config.yaml")
@@ -196,6 +221,7 @@ def main():
     work = os.path.join(outdir, "work")
     for d in ("work", "tables", "figures", "logs"):
         os.makedirs(os.path.join(outdir, d), exist_ok=True)
+    remove_renamed_outputs(outdir)
 
     for key in ("manifest", "genome_fasta", "chrom_sizes"):
         if not cfg.get(key) or not os.path.exists(cfg[key]):
@@ -485,13 +511,13 @@ def main():
     # bin size for the binding models: bins.size, else the chosen size in the tuning record (tune/run_tuning.sh)
     bin_record = os.path.abspath(bns["tuning_record"]) if bns.get("tuning_record") else ""
     bin_size = bns.get("size")
-    # bins.size set explicitly = bin tuning is decided: step 18 submits Level 1 and waits, so steps 19-22 follow.
+    # bins.size set explicitly = bin tuning is decided: step 19 submits Level 1 and waits, so steps 20-23 follow.
     # A size taken from bins.tuning_record does not count.
     bins_size_fixed = bin_size not in (None, "")
     if bin_record and not os.path.exists(bin_record):
         if bins_size_fixed:
-            # bins.size decides the bin size, so the record is optional: it only feeds the step 16 drift check
-            warn(f"bins.tuning_record not found: {bin_record}; bins.size = {bin_size} is used and the step 16 drift "
+            # bins.size decides the bin size, so the record is optional: it only feeds the step 17 drift check
+            warn(f"bins.tuning_record not found: {bin_record}; bins.size = {bin_size} is used and the step 17 drift "
                  f"check is skipped (it needs the record's floor size and drift chromosome)")
             bin_record = ""
         else:
@@ -758,7 +784,7 @@ def main():
                 "environment.yml), set inverted_repeats.command, or set inverted_repeats.enabled: false")
     # motifs.spacing_max / spacing_flank: site spacing is measured inside the scanned windows, so the windows must be
     # long enough to hold two sites spacing_max apart. spacing_flank (null = off) adds a separate scan of wider
-    # windows used only for spacing (Figure 3 and the *_wide columns of table02_repeat_likeness).
+    # windows used only for spacing (Figure 2c and the *_wide columns of table02e_repeat_likeness).
     try:
         smax = int(env["SPACING_MAX"])
     except (TypeError, ValueError):
@@ -798,8 +824,8 @@ def main():
 
     n_ok = sum(1 for r in resolved if r["peaks_file"])
     if env["BINS_SIZE_FIXED"] == "1" and env["MODELS_ENABLED"] == "1":
-        print(f"[setup] bins.size = {env['BINS_SIZE']} bp is set: bin tuning is treated as decided; step 18 submits "
-              f"the Level 1 array job and waits for it (level1_mode: slurm), then the run continues to steps 19-22",
+        print(f"[setup] bins.size = {env['BINS_SIZE']} bp is set: bin tuning is treated as decided; step 19 submits "
+              f"the Level 1 array job and waits for it (level1_mode: slurm), then the run continues to steps 20-23",
               file=sys.stderr)
     print(f"[setup] {len(resolved)} samples in manifest, {n_ok} with peaks; outputs in {outdir}")
 

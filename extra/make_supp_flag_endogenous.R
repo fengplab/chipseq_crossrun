@@ -1,14 +1,14 @@
 ## Supplementary figure: peaks of FLAG-cGAS versus endogenous cGAS. Makes the three panels from a crossrun output folder,
 ## each at its printed size (text at --font points), and puts them together:
 ##   A  pies: share of peaks per chromosome for the FLAG-cGAS sample and the endogenous sample(s), pooled into one pie (extra/redraw_pies.R)
-##   B  pairwise similarity of peak sets (Jaccard, from tables/table05b_jaccard_matrix.tsv), the matched pair outlined
+##   B  pairwise similarity of peak sets (Jaccard, from tables/table06c_jaccard_matrix.tsv), the matched pair outlined
 ##   C  motif family prevalence in the chosen samples (extra/plot_motif_prevalence.R), the FLAG-cGAS column shaded
 ##   supp_figure  A over B | C, panel letters added
 ## Usage:
 ##   Rscript extra/make_supp_flag_endogenous.R --crossrun <outdir> --flag <sample_id> --endo <sample_id> \
 ##       --labels-file samples_B.tsv [--motif-labels-file samples_C.tsv] [options]
-##   --crossrun DIR          crossrun output folder (reads tables/table00b_peaks_by_chromosome.tsv, table05b_jaccard_matrix.tsv,
-##                           table02_motif_prevalence.tsv)
+##   --crossrun DIR          crossrun output folder (reads tables/table01b_peaks_by_chromosome.tsv, table06c_jaccard_matrix.tsv,
+##                           table02c_motif_prevalence.tsv)
 ##   --flag ID               the FLAG-cGAS sample (sample_id)
 ##   --endo ID[,ID,...]      the endogenous-cGAS sample, or several to pool into one pie (e.g. all THP1 HSV-1 time points)
 ##   --endo-label TEXT       title of the endogenous pie when several are pooled (default "Endogenous cGAS"); " (n = k)" is added
@@ -25,7 +25,7 @@
 ##   --width W               figure width, inches (default 7.5); panel A is this wide, B and C share it (--c-width, default 3.55)
 ##   --pie-height H          height of panel A (default 2.9); --bc-height H: height of B and C (default 4.5)
 ##   --font PT               text size (default 9); --family NAME (default Arial); --dpi N (default 600)
-## Pie values are peak counts per host nuclear chromosome from table00b (viral genomes and chrM are not in it). Each panel
+## Pie values are peak counts per host nuclear chromosome from table01b (viral genomes and chrM are not in it). Each panel
 ## is written as .png and .pdf with a .tsv of the values drawn; supp_figure.png/.pdf places the panel PNGs 1:1 (needs the
 ## R package png; without it the panels are still written and the assembly is skipped).
 suppressPackageStartupMessages({ library(data.table); library(ggplot2) })
@@ -47,7 +47,7 @@ cr <- opt("--crossrun"); fl <- opt("--flag"); en_all <- trimws(strsplit(opt("--e
 if (anyDuplicated(en_all) || fl %in% en_all) die("--endo must list distinct samples, none of them --flag")
 en <- opt("--b-pair", en_all[1]); pool <- opt("--pool", "sum"); if (!pool %in% c("sum", "mean")) die("--pool must be sum or mean")
 tab <- function(n) { f <- file.path(cr, "tables", paste0(n, ".tsv")); if (!file.exists(f)) die("not found: ", f, " (run the crossrun steps that write it)"); f }
-f00b <- tab("table00b_peaks_by_chromosome"); f05b <- tab("table05b_jaccard_matrix"); f02 <- tab("table02_motif_prevalence")
+f00b <- tab("table01b_peaks_by_chromosome"); f05b <- tab("table06c_jaccard_matrix"); f02 <- tab("table02c_motif_prevalence")
 od <- opt("--outdir", "supp_flag_endogenous"); dir.create(od, showWarnings = FALSE, recursive = TRUE)
 fs <- as.numeric(opt("--font", 9)); fam <- opt("--family", "Arial"); dpi <- as.integer(opt("--dpi", 600))
 W <- as.numeric(opt("--width", 7.5)); Wc <- as.numeric(opt("--c-width", 3.55)); Wb <- W - Wc
@@ -85,7 +85,7 @@ PEp[, panel := en_lab]
 PA <- rbind(PF[, sample_id := fl], PEp[, .(panel, contig, value, sample_id = paste(en_all, collapse = "+"))])   # sample_id: the pooled ids joined by +
 tot <- c(sum(P[sample_id == fl, n_peaks]), sum(per$n)); names(tot) <- c(fl_lab, en_lab)
 PA[, peaks_total := tot[panel]]
-say(sprintf("A: %s %s peaks; %s %s peaks%s (host nuclear chromosomes, from table00b)", fl_lab, format(tot[1], big.mark = ","), en_lab,
+say(sprintf("A: %s %s peaks; %s %s peaks%s (host nuclear chromosomes, from table01b)", fl_lab, format(tot[1], big.mark = ","), en_lab,
             format(tot[2], big.mark = ","), if (k > 1) sprintf(", pooled by %s over %s (%s peaks)", pool, paste(per$sample_id, collapse = ", "),
                                                                paste(format(per$n, big.mark = ","), collapse = ", ")) else ""))
 fA <- file.path(od, "A_pies.tsv"); fwrite(PA, fA, sep = "\t")

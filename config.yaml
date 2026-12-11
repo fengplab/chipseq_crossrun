@@ -21,7 +21,7 @@ chrom_sizes: /path/to/genome.fa.sizes     # <outdir>/genome/*.sizes from any pip
 # files here: NCBI *_assembly_report.txt, UCSC chromAlias.txt, or any TSV with a chr-style column.
 chrom_alias: []
 # Non-host and excluded contigs. Reads aligned to viral genomes (a separate FASTA, combined with the host genome
-# for alignment) are counted per sample for Figure P5, the pies and the coverage plots, but never enter the
+# for alignment) are counted per sample for Figure 1e, the pies and the coverage plots, but never enter the
 # peak-based analyses. host_exclude lists host contigs (e.g. chrM) kept out of every peak-based analysis
 # (shuffles, motif discovery backgrounds, regions, models) while still being counted in the read breakdowns.
 contigs:
@@ -32,7 +32,7 @@ contigs:
     ADV: AC_000008.1             # human adenovirus 5
   host_exclude: [chrM]
   viral_mapq: 10                 # minimum MAPQ for reads on the viral genomes (host contigs are not MAPQ-filtered);
-                                 # see tables/qc07_viral_mapq_summary to choose it
+                                 # see tables/table01d_viral_mapq_summary to choose it
 # Where peaks can land in the null model. Use the pipeline's *.include_regions.bed (blacklist
 # already removed) and/or an exclusion BED (blacklist + assembly gaps + low mappability).
 include_bed: null
@@ -95,7 +95,7 @@ motifs:
                                  # Keep xstreme_maxw at or above min_width, or discovery searches one width only.
                                  # Shorter motifs from the
                                  # pipeline's own XSTREME are also dropped. Changing it reruns discovery (step 02) and everything after.
-                                 # Short motifs (6-7 bp) often cannot reach fimo_thresh at all (see table08 'scannable').
+                                 # Short motifs (6-7 bp) often cannot reach fimo_thresh at all (step 0 warns about them).
   denovo_max_evalue: 0.05        # significance gate for de novo motifs, one setting for STREME and MEME alike:
                                  # a motif enters the motif families only when SEA's E-value for it, against that
                                  # sample's control sequences, is at or below this. SEA scores both programs'
@@ -124,9 +124,9 @@ motifs:
   summit_flank: 100
   fimo_thresh: 1.0e-4
   genome_sites: true             # step 05: scan every family representative over the whole genome (FIMO at fimo_thresh)
-                                 # and count sites by CenSat class and chromosome, in and outside peaks (table02i/j).
+                                 # and count sites by CenSat class and chromosome, in and outside peaks (table02f/g).
                                  # About 10-15 min per family per CPU on a ~3.1 Gb genome (scans run `threads` at a
-                                 # time); cached per motif in work/bins/fimo and shared with step 16.
+                                 # time); cached per motif in work/bins/fimo and shared with step 17.
   # Motif families (step 04, R/family_clustering.R): a family holds motifs that are the same motif up to a shift
   # (frame) or reverse complement. Choose these on a run that stopped after step 02:
   #   bash run_all.sh config.yaml 0 2 ; sbatch tune/tune_families.sh <config.yaml>   (see the README)
@@ -138,16 +138,16 @@ motifs:
                                  # shorter motif (frame-shifted copies overlap most of each other; a 5-bp corner does not)
   family_min_informative_cols: 8 # motifs with fewer informative columns are dropped before clustering (0 = keep all);
                                  # degenerate motifs (mostly N/S/W) resemble everything and bridge unrelated motifs.
-                                 # Dropped motifs: work/motifs/dropped_low_information.tsv and tables/table01c_dropped_motifs
+                                 # Dropped motifs: work/motifs/dropped_low_information.tsv and tables/table02b_dropped_motifs
   family_informative_col_prob: 0.6  # a column is informative when its most likely base has at least this probability
   family_cooccupancy_mode: modules  # modules: families are never merged; step 05 groups them by site co-occupancy into
-                                 # modules (tables/table02d_family_modules, module_id in table02_repeat_likeness, Figure 17).
+                                 # modules (tables/table02h_family_modules, module_id in table02e_repeat_likeness, Figure 2d).
                                  # merge: merge Tomtom families whose sites coincide (joins motifs that do not look alike)
   family_cooccupancy_min: 0.7    # co-occupancy similarity for a merge (mode merge) or a module (mode modules, method linkage);
                                  # null = off. Groups use average linkage while the average pair similarity is >= this.
   # Palindromes (step 04): each family representative is aligned with its own reverse complement (offsets covering
   # >= 75% of the motif; columns weighted by information content, so gapped half-site palindromes count) and
-  # compared with copies whose column order is shuffled. table02_repeat_likeness: palindrome_score, _offset, _p, _q,
+  # compared with copies whose column order is shuffled. table02e_repeat_likeness: palindrome_score, _offset, _p, _q,
   # palindromic. (AT)n-like and GC-rich motifs score high in their shuffles too, so they are not called palindromic.
   palindrome_permutations: 1000  # column-shuffled copies per family (p floor = 1 / (n + 1))
   palindrome_seed: 7             # seed of the shuffles (family k uses seed + k)
@@ -157,7 +157,7 @@ motifs:
                                  # when containment >= this and mutual >= family_cooccupancy_floor; otherwise mutual
                                  # (= the smaller of the two shares). null = mutual only.
   family_cooccupancy_floor: 0.5
-  family_modules:                # how mode 'modules' groups families (step 05; table02d/k/l, Figure 17)
+  family_modules:                # how mode 'modules' groups families (step 05; table02h/i/j, Figure 2d)
     method: leiden               # leiden: combined evidence, Leiden at the most stable resolution | linkage: the earlier
                                  #   rule (peak-window co-occupancy, average linkage cut at family_cooccupancy_min)
     weights:                     # combined similarity = weighted mean of the evidence each pair has (missing kinds drop out)
@@ -197,7 +197,7 @@ motifs:
   spacing_max: 400               # max inter-site spacing recorded (bp). Spacing is measured between adjacent same-strand
                                  # sites inside one scanned window, so it can never exceed the window length: with
                                  # seq_mode summit the standard windows are 2 x summit_flank long.
-  spacing_flank: 350             # null = off. Otherwise site spacing (Figure 3, *_wide columns of table02_repeat_likeness,
+  spacing_flank: 350             # null = off. Otherwise site spacing (Figure 2c, *_wide columns of table02e_repeat_likeness,
                                  # R/plot_spacing.R) is measured in a SEPARATE scan of wider windows: each peak extended to
                                  # at least summit +/- spacing_flank, overlapping windows of one sample merged so no site
                                  # pair is counted twice. Discovery, prevalence, sites, SEA and the models keep the standard
@@ -214,7 +214,7 @@ motifs:
                                  # (FIMO p) is at least this many orders of magnitude (log10) better than the best match
                                  # to any OTHER repeat (variants differing by one trailing lowercase letter, e.g.
                                  # ALR/ALRa/ALRb, count as one repeat). Otherwise identity = "ambiguous".
-  dfam_terms:                    # Dfam term enrichment per co-occupancy module (step 09: table02g/h, Figure 19; needs
+  dfam_terms:                    # Dfam term enrichment per co-occupancy module (step 09: table02n/o, Figure 2f; needs
                                  # repeat_consensus_fasta). Terms: Dfam class/family, then class, with elim; BH per level.
     enabled: true
     null_model: families         # families = permute families between modules: p >= 1 / choose(families, module size)
@@ -227,8 +227,8 @@ motifs:
     fdr: 0.05
     min_term_seqs: 3             # terms with fewer consensus sequences (after elim) are not tested
     universal_p: 0.01            # a consensus is universal when at least universal_frac of the families match it at
-    universal_frac: 0.75         #   length-corrected p <= universal_p (listed in table02h; kept in the tests)
-  tf_terms:                      # TF term enrichment per co-occupancy module (step 11: table04e/f, Figure 20; needs
+    universal_frac: 0.75         #   length-corrected p <= universal_p (listed in table02o; kept in the tests)
+  tf_terms:                      # TF term enrichment per co-occupancy module (step 11: table04e/f, Figure 4c; needs
                                  # tf_class_table and/or tf_gene_sets). Module TFs = genes of the known motifs its
                                  # family representatives match (Tomtom E <= known_evalue), each gene once; universe =
                                  # all TF genes of known_motif_dbs annotated by the source; one-sided Fisher; BH per source
@@ -236,7 +236,7 @@ motifs:
     max_set_size: 500
     fdr: 0.05
 
-# ---- DNA physical properties (step 23; table08/08b/08c, Figures 21-22) -----------------------------------
+# ---- DNA physical properties (step 12; table05a/05b/05c, Figures 5a-5b) -----------------------------------
 # Per motif family and co-occupancy module: DNA shape (DNAshapeR), predicted nucleosome occupancy (NuPoP), 10-bp A/T
 # periodicity and CpG o/e of the sites, compared (a) with GC-matched random genome positions and (b) between in-peak
 # sites and out-of-peak sites of the same family matched on CenSat class and GC. p from a 10-Mb block bootstrap.
@@ -255,7 +255,7 @@ dna_physics:
   fdr: 0.05
   seed: 7
 
-# ---- Inverted repeats (step 05; report Q1, table02e/table02f, Figure 18) ---------------------------
+# ---- Inverted repeats (step 05; report Q1, table02k/table02l, Figure 2e) ---------------------------
 # EMBOSS einverted on every sample's peak windows, on a dinucleotide-preserving shuffle of each window (same
 # composition, paired with its window) and on the genomic background windows (step 05's relocated windows).
 # An inverted repeat = two arms that are reverse complements, separated by a loop: DNA that can fold into a
@@ -300,29 +300,29 @@ qc:
   edge_null_draws: 20            # random positions per peak for the array-edge null
   edge_min_peaks: 10             # CenSat classes need at least this many peak summits for the array-edge QC
 
-# ---- Binding models: bin table (step 16) and models (step 17) ------------------------------------
+# ---- Binding models: bin table (step 17) and models (step 18) ------------------------------------
 # The genome is tiled into fixed bins; binding = log2(IP / input) of mean per-base fragment coverage per bin.
 # The bin size comes from a standalone tuning run (tune/run_tuning.sh), done once and reused by every later run.
 bins:
   size: null                     # bp; null = take chosen_size from tuning_record. Setting it means the bin tuning is
-                                 # decided: step 18 (level1_mode: slurm) submits the Level 1 array job itself, waits for
-                                 # it and the run goes on to steps 19-22. A size from tuning_record alone does not do this.
+                                 # decided: step 19 (level1_mode: slurm) submits the Level 1 array job itself, waits for
+                                 # it and the run goes on to steps 20-23. A size from tuning_record alone does not do this.
   tuning_record: null            # <tuning outdir>/bin_size.tsv written by tune/run_tuning.sh. Not needed when size is set:
-                                 # then it only feeds the step 16 drift check, and a missing file is a warning
+                                 # then it only feeds the step 17 drift check, and a missing file is a warning
   unique_mapq: 255               # reads at or above this MAPQ form the unique-only arm (Bowtie2 -k mode: 255 = placed uniquely)
   insert_max: 2000               # fragments longer than this are ignored (bp)
-  mappability_bedgraph: null     # per-base mappability; default <outdir>/work/qc/mappability_k<k>.bedgraph.gz (step 14)
+  mappability_bedgraph: null     # per-base mappability; default <outdir>/work/qc/mappability_k<k>.bedgraph.gz (step 15)
   drift_check: true              # compare signal retained at the chosen size with the tuning floor on one chromosome
 binding_models:
   enabled: true
   time_bins: [2, 6, 12]          # upper edges (units of time_var) of ordered time categories: <=2, >2-6, >6-12, >12
   # ---- model terms (Levels 2-3, similarity)
-  terms: auto                    # auto = every covariate level step 17 marks estimable (tables/design_estimability.tsv);
+  terms: auto                    # auto = every covariate level step 18 marks estimable (tables/table09b_design_estimability.tsv);
                                  # or a list of covariates, e.g. [virus, time_bin, cgas_construct]: their estimable levels.
-                                 # A covariate with no estimable level is refused with step 17's reason.
-  # ---- Level 1 (step 18): binding ~ motif terms | strata, one fit per sample and read version
+                                 # A covariate with no estimable level is refused with step 18's reason.
+  # ---- Level 1 (step 19): binding ~ motif terms | strata, one fit per sample and read version
   arms: [all, uniq]              # read versions: all reads, uniquely placed reads (MAPQ >= bins.unique_mapq)
-  families: detected             # detected (in >= 1 sample, table02) | all | a list of family ids
+  families: detected             # detected (in >= 1 sample, table02c) | all | a list of family ids
   max_families: 50               # cap for 'detected': most samples detected, then median % of peaks with a site
   count_transform: log2p1        # motif term per bin: log2p1 = log2(1 + sites) | raw = sites | presence = sites > 0
   model_classes: censat          # repeat classes of the per-class fits and the class strata of pooled_adjusted:
@@ -335,13 +335,13 @@ binding_models:
   input_min_quantile: 0.01       # bins whose input (per million fragments) is below this quantile of non-zero input are left out
   nonarray_block: 1000000        # SE clusters: a satellite array, or a block of this many bp outside arrays
   min_clusters: 10               # a fit with fewer clusters gets heteroskedasticity-robust SEs instead of clustered ones
-  level1_mode: slurm             # slurm = step 18 prints the sbatch command for models/level1.sbatch and stops
-                                 #   (with bins.size set: submits it with sbatch --wait and continues) | inline = run in step 18
+  level1_mode: slurm             # slurm = step 19 prints the sbatch command for models/level1.sbatch and stops
+                                 #   (with bins.size set: submits it with sbatch --wait and continues) | inline = run in step 19
   level1_threads: 8              # fixest threads per Level 1 fit (match --cpus-per-task of models/level1.sbatch)
   # ---- held-out arrays (run inside each Level 1 task)
   validation_folds: 5            # CenSat classes with at least this many arrays are split into this many folds
   validation_arms: [all]
-  # ---- similarity (step 20)
+  # ---- similarity (step 21)
   similarity_arm: all
   similarity_max_bins: 2000000   # per group (CenSat bins, other bins), sampled with seed
   permutations: 999              # PERMANOVA / one-way permutation tests
@@ -363,7 +363,7 @@ regions:
   top_n: 50
   input_peaks_dir: null          # optional dir of <control_id>_peaks.*Peak (see steps/optional_call_input_peaks.sh)
 
-# ---- Extra figures (step 19; written to <outdir>/extra/, not part of the report) ------------------
+# ---- Extra figures (step 22; written to <outdir>/extra/, not part of the report) ------------------
 extra_plots:
   enabled: true
   coverage: true                 # extra/coverage/<sample>/<contig>_<norm>.png for every sample and contig

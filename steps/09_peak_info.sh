@@ -14,7 +14,7 @@ while IFS=$'\t' read -r s f; do
 done < <(sample_col peaks_file)
 (( n == 0 )) || log "peak details written for $n samples"
 
-# Reads per contig and MAPQ for every IP and control BAM (Figure P5, table00c, qc07, pies). Cached per BAM.
+# Reads per contig and MAPQ for every IP and control BAM (Figure 1e, table01c, table01d, pies). Cached per BAM.
 genome_file >/dev/null
 if command -v samtools >/dev/null; then
     { sample_col bam_file | awk 'BEGIN{OFS="\t"} {print $1, "IP", $2}'
@@ -32,7 +32,7 @@ if command -v samtools >/dev/null; then
     fi
     rm -f "$WORK/contigs.list.tmp"
     # The pipeline's own counts on chrM and the viral genomes (contig_reads.tsv, before host filtering) and its
-    # duplicate-marked viral alignments. The viral BAMs give the MAPQ table (qc07) and, with contigs.viral_mapq > 0,
+    # duplicate-marked viral alignments. The viral BAMs give the MAPQ table (table01d) and, with contigs.viral_mapq > 0,
     # the viral counts at that cutoff. work/contigs/tables.tsv: sample_id library contig_table viral_bam viral_counts_file
     : > "$WORK/contigs.tab.tmp"; : > "$WORK/contigs.vbam.tmp"
     if head -n 1 "$SAMPLES" | tr '\t' '\n' | grep -qx contig_table; then     # samples.tsv from step 0 of this version
@@ -62,5 +62,5 @@ if command -v samtools >/dev/null; then
     fi
     rm -f "$WORK/contigs.tab.tmp" "$WORK/contigs.vbam.tmp"
 else
-    log "WARNING: samtools not found; reads per contig (Figure P5, pies) are skipped"
+    log "WARNING: samtools not found; reads per contig (Figure 1e, pies) are skipped"
 fi

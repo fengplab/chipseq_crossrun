@@ -1,4 +1,4 @@
-## Shared pie-chart helpers for R/plot_pies.R (step 19) and extra/compare_pies.R (one-off comparisons).
+## Shared pie-chart helpers for R/plot_pies.R (step 22) and extra/compare_pies.R (one-off comparisons).
 ## Needs `cfg` (args_config()) and utils.R. Defines: CT, G (host nuclear chromosome sizes), order_all, viral, excluded, nuc,
 ## pal_for(), fmt(), draw_pie().
 CT <- rd(file.path(cfg$work, "annot", "contigs.tsv"))

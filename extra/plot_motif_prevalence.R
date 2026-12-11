@@ -1,7 +1,7 @@
 ## Motif family prevalence for chosen samples, drawn for a figure panel at its printed size. Same data as the report's
-## fig01_motif_prevalence_heatmap (tables/table02_motif_prevalence.tsv): the share of each sample's peaks that contain at
+## fig02a_motif_prevalence_heatmap (tables/table02c_motif_prevalence.tsv): the share of each sample's peaks that contain at
 ## least one site of a motif family, plus whether the family is detected in that sample.
-## Usage: Rscript extra/plot_motif_prevalence.R <crossrun_out>/tables/table02_motif_prevalence.tsv [options]
+## Usage: Rscript extra/plot_motif_prevalence.R <crossrun_out>/tables/table02c_motif_prevalence.tsv [options]
 ##   --labels-file TSV       columns sample_id, label (tab-separated, with that header). Chooses the samples: only those
 ##                           listed are drawn, left to right in the file's order (same file as extra/plot_chrom_heatmap.R)
 ##   --samples a,b,...       which samples and in what order (overrides the --labels-file selection; its labels still apply)

@@ -1,4 +1,4 @@
-## Shared code for the binding models (steps 18-20): settings, the bin table, the bin filter, binding values,
+## Shared code for the binding models (steps 19-21): settings, the bin table, the bin filter, binding values,
 ## motif-count matrices, strata, clusters and the model terms. Source after utils.R and bin_io.R.
 suppressPackageStartupMessages(library(data.table))
 
@@ -25,7 +25,7 @@ bm_settings <- function(cfg) {
     similarity_arm = bm$similarity_arm %||% "all",
     similarity_max_bins = as.numeric(bm$similarity_max_bins %||% 2e6),
     permutations = as.integer(bm$permutations %||% 999),
-    level1_mode = bm$level1_mode %||% "slurm",         # slurm (models/level1.sbatch array) | inline (inside step 18)
+    level1_mode = bm$level1_mode %||% "slurm",         # slurm (models/level1.sbatch array) | inline (inside step 19)
     threads = as.integer(bm$level1_threads %||% cfg$threads %||% 4),
     seed = as.integer(bm$seed %||% 7))
   bad <- setdiff(s$arms, c("all", "uniq")); if (length(bad)) stop("binding_models.arms: unknown read version(s) ", paste(bad, collapse = ", "), " (use all, uniq)")
@@ -44,17 +44,17 @@ bin_dir <- function(cfg) {
   w <- gsub("[\"']", "", w)
   if (!length(w) || !nzchar(w)) stop("no bin size: set bins.size or bins.tuning_record in the config and rerun step 0")
   d <- file.path(cfg$work, "bins", paste0("w", w))
-  if (!file.exists(file.path(d, "manifest.tsv"))) stop("bin table ", d, " not found: run step 16 at this bin size first")
+  if (!file.exists(file.path(d, "manifest.tsv"))) stop("bin table ", d, " not found: run step 17 at this bin size first")
   d
 }
 
 ## ---------------------------------------------------------------- design: samples and model terms
-## Terms: 'auto' = every level step 17 marks estimable; a list of covariates = the estimable levels of those covariates.
-## A covariate with no estimable level (all aliased or absent) is refused with step 17's reason.
+## Terms: 'auto' = every level step 18 marks estimable; a list of covariates = the estimable levels of those covariates.
+## A covariate with no estimable level (all aliased or absent) is refused with step 18's reason.
 model_terms <- function(cfg, s) {
   MD <- file.path(cfg$work, "models")
   et <- fread(file.path(MD, "estimable_terms.tsv"))
-  est <- fread(file.path(cfg$tables, "design_estimability.tsv"))
+  est <- fread(file.path(cfg$tables, "table09b_design_estimability.tsv"))
   if (identical(s$terms, "auto") || identical(unlist(s$terms), "auto")) return(et)
   want <- unlist(s$terms)
   unknown <- setdiff(want, est$covariate)
@@ -64,7 +64,7 @@ model_terms <- function(cfg, s) {
   if (length(none)) {
     why <- est[covariate %in% none & status != "reference level", paste0(covariate, " ", level, ": ", status,
                  ifelse(is.na(aliased_with), "", paste0(" (", aliased_with, ")")))]
-    stop("binding_models.terms: no estimable level for ", paste(none, collapse = ", "), ". Step 17 says: ", paste(why, collapse = "; "))
+    stop("binding_models.terms: no estimable level for ", paste(none, collapse = ", "), ". Step 18 says: ", paste(why, collapse = "; "))
   }
   et[covariate %in% want]
 }
@@ -121,7 +121,7 @@ sample_binding <- function(P_i, arm, s) {
 }
 
 ## ---------------------------------------------------------------- motif counts
-## families entering the models: detected in >= 1 sample (crossrun table02), capped at max_families by samples detected,
+## families entering the models: detected in >= 1 sample (crossrun table02c), capped at max_families by samples detected,
 ## then median % of peaks with a site
 model_families <- function(cfg, s, B) {
   sites_fam <- unique(fread(cmd = sprintf("gzip -dc '%s'", file.path(B, "sites.tsv.gz")), select = "family")$family)
@@ -131,11 +131,11 @@ model_families <- function(cfg, s, B) {
     return(fam)
   }
   if (s$families == "all") return(sort(sites_fam))
-  pv <- fread(file.path(cfg$tables, "table02_motif_prevalence.tsv"))
+  pv <- fread(file.path(cfg$tables, "table02c_motif_prevalence.tsv"))
   pv[, det := toupper(as.character(detected)) == "TRUE"]
   st <- pv[, .(n_det = sum(det), med = median(pct_peaks, na.rm = TRUE)), by = family_id][n_det > 0 & family_id %in% sites_fam]
   setorder(st, -n_det, -med, family_id)
-  if (!nrow(st)) stop("no motif family is detected in any sample (table02_motif_prevalence) and has genome-wide sites")
+  if (!nrow(st)) stop("no motif family is detected in any sample (table02c_motif_prevalence) and has genome-wide sites")
   head(st$family_id, s$max_families)
 }
 

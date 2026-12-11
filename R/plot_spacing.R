@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-## Spacing histogram (as in Figure 3) for chosen motif families, from an existing crossrun output folder.
+## Spacing histogram (as in Figure 2c) for chosen motif families, from an existing crossrun output folder.
 ##
 ## Usage:
 ##   Rscript R/plot_spacing.R <crossrun_outdir> <family_id[,family_id...]> [options]
@@ -9,7 +9,7 @@
 ##   --max-bp N        x-axis limit in bp (default: motifs.spacing_max used in step 05, usually 400)
 ##   --set S           wide = spacing from the wider spacing windows (motifs.spacing_flank), standard = from the
 ##                     motif-scan windows; default: wide when step 05 wrote it, otherwise standard
-##   --min-bp N        smallest spacing shown (default 2, as in Figure 3)
+##   --min-bp N        smallest spacing shown (default 2, as in Figure 2c)
 ##   --period          dashed lines at the most common spacing and its multiples
 ##   --out FILE        output file; .png, .pdf or .svg (default: <outdir>/figures/spacing_<families>.png)
 ##   --width W --height H   size in inches (default: chosen from the number of panels)
@@ -46,7 +46,7 @@ sp <- rbindlist(lapply(files, fread), fill = TRUE)
 if (!nrow(sp)) stop("the spacing files are empty")
 miss <- setdiff(fams, unique(sp$family_id))
 if (length(miss)) stop("no spacing data for: ", paste(miss, collapse = ", "),
-                       " (families need at least two same-strand sites in one peak; check the ID in table01)")
+                       " (families need at least two same-strand sites in one peak; check the ID in table02a)")
 if (!is.null(samples)) {
   bad <- setdiff(samples, unique(sp$sample_id))
   if (length(bad)) stop("unknown sample(s): ", paste(bad, collapse = ", "))

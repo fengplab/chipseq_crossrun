@@ -2,7 +2,7 @@
 """Sequence logos of the top motif families of a crossrun output, styled like the logo panel of the cGAS figure
 (information content in bits, 0-2; A green, C blue, G yellow, T red; a numbered pink circle beside each logo).
 
-Families are ranked from tables/table02_motif_prevalence.tsv (one row per family x sample); each logo is the family's
+Families are ranked from tables/table02c_motif_prevalence.tsv (one row per family x sample); each logo is the family's
 representative motif from work/motifs/family_reps.meme.
 
   --rank-by detected    number of samples in which the family is detected in peaks (column 'detected'),
@@ -60,7 +60,7 @@ def main():
     except ImportError:
         die("logomaker is not installed (pip install logomaker, or add it to the conda environment)")
 
-    pf = os.path.join(a.crossrun, "tables", "table02_motif_prevalence.tsv")
+    pf = os.path.join(a.crossrun, "tables", "table02c_motif_prevalence.tsv")
     mf = os.path.join(a.crossrun, "work", "motifs", "family_reps.meme")
     for f in (pf, mf):
         if not os.path.exists(f):

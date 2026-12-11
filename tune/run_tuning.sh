@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bin-size tuning: run once, before the first run that uses the binding models; every later run reuses the result
-# through bins.tuning_record (step 16 then checks for drift on tuning.drift_chromosome).
+# through bins.tuning_record (step 17 then checks for drift on tuning.drift_chromosome).
 # Usage: tune/run_tuning.sh config.yaml
 #   1. setup and input preparation (run_all.sh steps 0-1) into <tuning.outdir>/setup
 #   2. bin tables at tuning.base bp (default 10) on tuning.chromosomes only: annotation, and per-library signal
@@ -58,7 +58,7 @@ for c in $TCHROMS; do
     grep -qx "$c" <(cut -f1 "$SIZES") || { log "ERROR: tuning chromosome $c is not a host nuclear chromosome in $SIZES"; exit 1; }
 done
 # mappability is optional here (used only to stratify the reference motif effects): bins.mappability_bedgraph,
-# else the per-base track that step 14 of the main run wrote
+# else the per-base track that step 15 of the main run wrote
 if [[ -z "$TMAP" ]]; then
     for f in "$OUT"/work/qc/mappability_k*.bedgraph.gz; do if [[ -s "$f" ]]; then TMAP="$f"; break; fi; done
 fi

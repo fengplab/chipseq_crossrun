@@ -7,7 +7,7 @@
 ## Cluster, login node or laptop: a few dozen short sequences, seconds to minutes.
 ##   Activation: median_rank of oligo_activation.tsv = median over readouts of each oligo's rank, ranks taken on the
 ##     log2 folds averaged over replicates (1 = strongest). Oligos without a median rank (skipped there) are left out.
-##   Features of each whole oligo (R/dna_physics_lib.R, as in pipeline step 23): DNAshapeR minor groove width,
+##   Features of each whole oligo (R/dna_physics_lib.R, as in pipeline step 12): DNAshapeR minor groove width,
 ##     propeller twist, roll, helix twist and electrostatic potential (means over the predicted positions; the 2 bp at
 ##     each end have no prediction), GC, CpG o/e, 10-bp A/T periodicity (NA for oligos under 32 bp), and NuPoP
 ##     occupancy at the centre and over the central 147 bp (--nucleosome auto: only when every oligo is >= 147 bp,
