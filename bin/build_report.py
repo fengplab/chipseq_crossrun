@@ -31,6 +31,35 @@ def header(path):
         return fh.readline().rstrip("\n\r").split("\t")
 
 
+def run_record_html(path):
+    """Which code made this output: the commit of the latest run_all.sh invocation (logs/run_info.tsv, one row per
+    invocation), plus every other commit that earlier invocations into this output folder used, with their steps."""
+    if not os.path.exists(path):
+        return ("<p class='meta'>Pipeline commit: not recorded (logs/run_info.tsv is missing; it is written by "
+                "run_all.sh from December 2026 on).</p>")
+    rows = read_tsv(path)
+    if not rows:
+        return "<p class='meta'>Pipeline commit: not recorded (logs/run_info.tsv is empty).</p>"
+
+    def desc(r):
+        d = r["uncommitted_changes"]
+        dirty = "" if d == "0" else (" + uncommitted changes" if d == "NA" else f" + {d} modified files not committed")
+        return f"{r['commit'][:12]} ({r['branch']}){dirty}"
+
+    last = rows[-1]
+    html = f"<p class='meta'>Pipeline commit {esc(desc(last))}, run started {esc(last['started'])}."
+    others = []
+    for r in rows[:-1]:
+        if desc(r) != desc(last):
+            others.append(f"{desc(r)} for steps {r['first_step']}-{r['last_step']} on {r['started'][:10]}")
+    if others:
+        seen = list(dict.fromkeys(others))
+        html += (" Earlier runs into this output folder used other code: " + esc("; ".join(seen[-5:]))
+                 + (f" (and {len(seen) - 5} more, see logs/run_info.tsv)" if len(seen) > 5 else "")
+                 + ". Cached results from those runs may still be in use.")
+    return html + "</p>"
+
+
 def fig_number(prefix):
     """Report number from a figure prefix: figNN<letter> -> 'N<letter>' (fig03d -> '3d')."""
     m = re.fullmatch(r"fig(\d{2})([a-z])", prefix)
@@ -99,6 +128,7 @@ def main():
     dbs = ", ".join(os.path.basename(d) for d in (cfg.get("known_motif_dbs") or [])) or "none"
     parts.append(f"<h1>ChIP-seq cross-run summary</h1><p class='meta'>Generated {esc(now)} &middot; "
                  f"{len(sample_ids)} samples &middot; genome {esc(str(cfg.get('genome_build', '')))}</p>")
+    parts.append(run_record_html(os.path.join(out, "logs", "run_info.tsv")))
     parts.append("<div class='note'><b>Settings.</b> "
                  f"Repeat enrichment null model: {esc(str(rep.get('null_model', 'uniform')))}, "
                  f"{esc(str(rep.get('n_shuffles', '')))} shuffles, overlap rule '{esc(str(rep.get('overlap_rule', 'midpoint')))}'. "

@@ -23,6 +23,8 @@ dependencies:
   - r-base>=4.2
   - r-data.table
   - r-ggplot2
+  - r-s7>=1.0.1            # ggplot2 4.x depends on S7 without a minimum version; ggplot2 4.0.5 with S7 0.2.2 fails on every
+                           # colour-bar legend (seen on the cluster, Dec 2026); S7 1.0.1 fixed it. run_all.sh's preflight checks this.
   - r-yaml
   - r-pheatmap
   - r-upsetr

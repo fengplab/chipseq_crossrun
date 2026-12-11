@@ -289,7 +289,7 @@ if (!is.null(libs) && nrow(libs)) {
   }
 }
 
-## =============================== 4. strand balance and read stacking in peaks (QC5) ============
+## =============================== 4. strand balance and read stacking in peaks (Figure 8e) ============
 ## Real ChIP peaks draw fragments from both strands and from many distinct positions; alignment artifacts in
 ## repeats tend to be strand-biased and stacked on a few start positions.
 shape_files <- list.files(file.path(Q, "peak_shape"), "\\.tsv$", full.names = TRUE)
@@ -354,7 +354,7 @@ if (length(shape_files)) {
   } else fig_note(cfg, "fig08e__summary", sprintf("No peak has at least %d reads (qc.shape_min_reads).", minr))
 }
 
-## =============================== 5. peak summits relative to CenSat array edges (QC6) ==========
+## =============================== 5. peak summits relative to CenSat array edges (Figure 8f) ==========
 ## Mapping artifacts gather at boundaries between unique and repetitive sequence. Observed distances from
 ## each summit to the nearest edge of its array are compared with random positions in the same arrays.
 ap <- rd(file.path(Q, "array_position.tsv"))

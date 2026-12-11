@@ -24,6 +24,27 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 OUT=$(python3 -c "import yaml,os,sys; print(os.path.abspath(yaml.safe_load(open(sys.argv[1]))['outdir']))" "$CFG")
 ENV="$OUT/work/config.env"
 
+# --- run record: which code ran ----------------------------------------------------------------
+# One row per run_all.sh invocation in <outdir>/logs/run_info.tsv, and the same line at the top of every step log,
+# so a log or a report can be traced to a commit. Uncommitted changes = modified tracked files (untracked files such
+# as configs are not counted); with any, the commit alone does not describe the code that ran.
+if command -v git > /dev/null && git -C "$ROOT" rev-parse --git-dir > /dev/null 2>&1; then
+    CROSSRUN_COMMIT="$(git -C "$ROOT" rev-parse HEAD)"
+    CROSSRUN_BRANCH="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)"
+    CROSSRUN_DIRTY="$(git -C "$ROOT" status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
+else
+    CROSSRUN_COMMIT="unknown (not a git checkout)"; CROSSRUN_BRANCH="unknown"; CROSSRUN_DIRTY="NA"
+fi
+export CROSSRUN_COMMIT CROSSRUN_BRANCH CROSSRUN_DIRTY
+RUN_STARTED="$(date '+%Y-%m-%dT%H:%M:%S%z')"
+mkdir -p "$OUT/logs"
+RUN_INFO="$OUT/logs/run_info.tsv"
+[[ -s "$RUN_INFO" ]] || printf 'started\tcommit\tbranch\tuncommitted_changes\tfirst_step\tlast_step\tconfig\thost\tslurm_job_id\n' > "$RUN_INFO"
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$RUN_STARTED" "$CROSSRUN_COMMIT" "$CROSSRUN_BRANCH" "$CROSSRUN_DIRTY" \
+    "$FIRST" "$LAST" "$CFG" "$(hostname)" "${SLURM_JOB_ID:-NA}" >> "$RUN_INFO"
+RUN_LINE="# chipseq_crossrun commit $CROSSRUN_COMMIT (branch $CROSSRUN_BRANCH, $CROSSRUN_DIRTY uncommitted changes); run started $RUN_STARTED; config $CFG"
+echo "$RUN_LINE" >&2
+
 # --- R isolation ---------------------------------------------------------------------------------
 # When R comes from the active conda env, stop it from also searching the user's personal library
 # (~/R/<platform>-library/<version>). Packages there are built for a different R installation and can
@@ -40,7 +61,16 @@ if (( LAST >= 4 )); then
     if ! "$RSCRIPT" -e '
         pk <- c("data.table", "ggplot2", "yaml", "pheatmap", "UpSetR", "patchwork", "vegan", "igraph")
         for (p in pk) suppressPackageStartupMessages(library(p, character.only = TRUE))
-        cat("[preflight] R packages OK; libraries:", paste(.libPaths(), collapse = " "), "\n")' >&2; then
+        # draw a small heatmap with a colour bar: ggplot2 4.0.5 with S7 0.2.2 loads fine but fails here (step 9)
+        grDevices::pdf(NULL)
+        g <- try(ggplotGrob(ggplot(data.frame(x = 1:2, y = 1, v = 1:2), aes(x, y, fill = v)) + geom_tile()), silent = TRUE)
+        invisible(grDevices::dev.off())
+        if (inherits(g, "try-error"))
+            stop("ggplot2 ", packageVersion("ggplot2"), " cannot draw a colour-bar legend with S7 ",
+                 tryCatch(as.character(packageVersion("S7")), error = function(e) "(missing)"),
+                 ": update S7 (conda-forge r-s7 >= 1.0.1). Error: ", conditionMessage(attr(g, "condition")), call. = FALSE)
+        cat("[preflight] R packages OK (ggplot2 ", as.character(packageVersion("ggplot2")), "); libraries: ",
+            paste(.libPaths(), collapse = " "), "\n", sep = "")' >&2; then
         echo "[preflight] R failed to load its packages (see above)." >&2
         echo "[preflight] Check which copy is being loaded:  Rscript -e 'print(.libPaths())'" >&2
         exit 1
@@ -52,12 +82,11 @@ step() {
     (( n < FIRST || n > LAST )) && return 0
     echo "================ step $n: $1 ================" >&2
     shift
-    mkdir -p "$OUT/logs"
     if [[ "${CROSSRUN_PROFILE:-0}" == "1" ]]; then          # sample CPU/memory of the step's process tree
         set -- python3 "$ROOT/bin/profile_run.py" --interval "${CROSSRUN_PROFILE_INTERVAL:-5}" \
                --out "$OUT/logs/profile/step$(printf %02d "$n").tsv" -- "$@"
     fi
-    "$@" 2>&1 | tee "$OUT/logs/step$(printf %02d "$n").log" >&2
+    { echo "$RUN_LINE"; "$@"; } 2>&1 | tee "$OUT/logs/step$(printf %02d "$n").log" >&2
     return "${PIPESTATUS[0]}"
 }
 
