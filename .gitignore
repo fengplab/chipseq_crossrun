@@ -10,6 +10,8 @@ config
 ./*.tsv
 tests
 /resources/
+logs/
+util/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
