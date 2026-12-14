@@ -23,31 +23,53 @@ read_fa <- function(path) {
   data.table::data.table(id = ids, seq = seqs)
 }
 
-## getShape(filename, shapeType) -> list holding one matrix (rows = FASTA records in order, columns = positions)
-## UNVERIFIED: the list element naming for single shapes; the first element is used. EP needs DNAshapeR >= 1.4.
+## getShape(filename, shapeType) -> list holding one matrix (rows = FASTA records in order, columns = positions).
+## DNAshapeR::readShape (1.38.0) takes the length of the FIRST record as the expected length, silently drops every
+## record shorter than that and rbinds the rest (a longer record would be recycled into a wrong row). So sequences of
+## different lengths in one file are not safe: background sites (5-bp core) sit beside motif sites (motif width) in
+## core.fa. Each sequence length therefore goes to getShape in its own file, and every returned matrix is checked:
+## one row per sequence, and L or L - 1 columns (MGW/ProT/EP per position; Roll/HelT per base step).
+## Checked against DNAshapeR 1.38.0 (bioconda build, its C routine and readShape run directly): getShape returns a list
+## named by shape type; MGW/ProT/EP give L columns, Roll/HelT L - 1, with NA at the ends.
 shape_means <- function(fa, shapes = c("MGW", "ProT", "Roll", "HelT", "EP"), prefix, get_shape = NULL) {
   if (is.null(get_shape)) get_shape <- function(f, s) DNAshapeR::getShape(f, shapeType = s)
-  ids <- read_fa(fa)$id
-  out <- data.table::data.table(id = ids)
-  for (s in shapes) {
-    r <- get_shape(fa, s)
-    m <- if (is.list(r)) r[[if (!is.null(names(r)) && s %in% names(r)) s else 1]] else r
-    m <- as.matrix(m)
-    if (nrow(m) != length(ids)) stop(sprintf("%s for %s: %d rows for %d sequences", s, fa, nrow(m), length(ids)))
-    out[, (paste0(prefix, "_", s)) := rowMeans(m, na.rm = TRUE)]
+  rec <- read_fa(fa)
+  len <- nchar(rec$seq)
+  out <- data.table::data.table(id = rec$id)
+  for (s in shapes) data.table::set(out, j = paste0(prefix, "_", s), value = NA_real_)
+  lens <- sort(unique(len))
+  for (L in lens) {
+    idx <- which(len == L)
+    f <- if (length(lens) == 1) fa else {
+      g <- paste0(fa, ".len", L, ".fa")                              # next to the input: DNAshapeR writes beside it
+      writeLines(as.vector(rbind(paste0(">", rec$id[idx]), rec$seq[idx])), g)
+      g
+    }
+    for (s in shapes) {
+      r <- get_shape(f, s)
+      m <- if (is.list(r)) r[[if (!is.null(names(r)) && s %in% names(r)) s else 1]] else r
+      m <- as.matrix(m)
+      if (nrow(m) != length(idx))
+        stop(sprintf("%s for %s (%d-bp sequences): %d rows for %d sequences", s, fa, L, nrow(m), length(idx)))
+      if (!ncol(m) %in% c(L, L - 1))
+        stop(sprintf("%s for %s (%d-bp sequences): %d columns, expected %d or %d", s, fa, L, ncol(m), L, L - 1))
+      data.table::set(out, i = idx, j = paste0(prefix, "_", s), value = rowMeans(m, na.rm = TRUE))
+    }
   }
   out[]
 }
 
 ## NuPoP: one sequence per input file (its documented requirement); output <file>_Prediction4.txt in the working
-## directory, columns Position, P-start, Occup, N/L, Affinity (documented order; read by position).
+## directory, columns Position, P-start, Occup, N/L, Affinity, one row per base (checked with NuPoP 2.18.0, bioconda
+## build, run directly). On bad input predNuPoP only prints a message and writes nothing, so reading the output
+## file is what fails then.
 ## species 1 = human, model 4 = fourth-order Markov chain.
 nupop_occupancy <- function(seq, workdir, run = NULL) {
   if (is.null(run)) run <- function(f) {
     old <- setwd(workdir); on.exit(setwd(old))
     NuPoP::predNuPoP(f, species = 1, model = 4)
     out <- file.path(workdir, paste0(basename(f), "_Prediction4.txt"))
-    d <- utils::read.table(out, header = TRUE, check.names = FALSE)   # UNVERIFIED: header line present
+    d <- utils::read.table(out, header = TRUE, check.names = FALSE)   # header line present (checked: NuPoP 2.18.0)
     unlink(out)
     d[[3]]                                                           # Occup
   }
