@@ -743,6 +743,20 @@ exploratory, and GC correlates with several shape features, so check the GC row 
 Writes `oligo_dna_physics_features.tsv`, `oligo_dna_physics_correlations.tsv` and `oligo_dna_physics.png/.pdf`
 next to the activation table (`--out` to change).
 
+**A shape table computed elsewhere** (`extra/oligo_activation/oligo_shape_table_vs_activation.R`; cluster login node
+or laptop; needs only data.table; seconds). Same test as above, but on metrics you already have: it takes a table of
+one row per oligo (`sequence_id`, `sequence`, one numeric column per metric, as written by an external DNA-shape or
+modelling tool) and correlates every numeric column with `median_rank` from `oligo_activation.tsv`. The two tables
+are matched by sequence (`--match id` to match `sequence_id` to `oligo_id` instead); oligos in only one of them are
+named and left out. Spearman rho with a permutation p and BH over the metrics tested; constant, all-missing and
+too-sparse metrics are reported rather than dropped, and a metric with fewer than five distinct values is flagged as
+a grouping rather than a trend. `--rank-column` correlates against another column of the activation table.
+
+    Rscript extra/oligo_activation/oligo_shape_table_vs_activation.R \
+        --shape dna_shape_summary.tsv --activation <out>/oligo_activation.tsv
+
+Writes `<shape table>_vs_activation.tsv` (`--out` to change the prefix).
+
 ## Testing
 
 ```bash
