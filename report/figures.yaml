@@ -21,7 +21,7 @@ sections:
   - title: "Quality control: mappability and fragment sizes"
     figures: [fig08a, fig08b, fig08d, fig08e, fig08f]
   - title: "Binding models: motif effects on binding across the genome"
-    figures: [fig09a, fig09b, fig09c, fig09d, fig09e, fig09f, fig09g]
+    figures: [fig09a, fig09b, fig09c, fig09d, fig09e, fig09f, fig09g, fig09h]
 
 figures:
   fig01a:
@@ -546,6 +546,7 @@ figures:
       - "Up to 6 repeat classes: one panel per class with a per-class fit (CenSat class, RepeatMasker class, or none); x-axis: shrunk effect on binding per unit of the motif term (binding_models.count_transform), with its 95% interval."
       - "More than 6 classes: a heatmap with one column per class; colour = shrunk effect (red positive, blue negative); a dot marks a local false sign rate below 0.05."
       - "Rows: motif families with the largest shrunk effect in any class."
+      - "Family x class effects below the site gate (binding_models.site_gate; tables/table09p_models_term_coverage.tsv) are left out."
 
   fig09b:
     title: "Motif effects before and after the repeat-class comparison"
@@ -611,3 +612,18 @@ figures:
       - "x-axis: covariates. y-axis: one-way R2. Colours: CenSat bins and other bins."
     abbreviations:
       PERMANOVA: "permutational analysis of variance on a distance matrix"
+
+  fig09h:
+    title: "Module effects within repeat classes"
+    meaning: >
+      The same models as Figure 9a, with one term per motif module instead of one per family (families without a
+      module keep their own term). A module's term is the sum of its member families' motif terms, so its effect is
+      the average per-family effect of the module; modules listed in binding_models.modules.distinct_sites count
+      distinct sites instead (overlapping sites of different member families once). Compare with Figure 9a and with
+      tables/table09r_models_family_vs_module_fit.tsv: if the module model predicts held-out arrays as well as the
+      family model, differences between families of one module are not supported by the data.
+    axes:
+      - "Up to 6 repeat classes: one panel per class; x-axis: shrunk effect per unit of the module term, with its 95% interval."
+      - "More than 6 classes: a heatmap with one column per class; colour = shrunk effect; a dot marks a local false sign rate below 0.05."
+      - "Rows: module terms (M..) and families without a module (F..) with the largest shrunk effect in any class."
+      - "Members of each module: tables/table09p_models_term_coverage.tsv (members). Module x class effects below the site gate are left out."

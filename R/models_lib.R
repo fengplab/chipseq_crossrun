@@ -27,7 +27,12 @@ bm_settings <- function(cfg) {
     permutations = as.integer(bm$permutations %||% 999),
     level1_mode = bm$level1_mode %||% "slurm",         # slurm (models/level1.sbatch array) | inline (inside step 19)
     threads = as.integer(bm$level1_threads %||% cfg$threads %||% 4),
-    seed = as.integer(bm$seed %||% 7))
+    seed = as.integer(bm$seed %||% 7),
+    exclude_censat_classes = as.character(unlist(bm$exclude_censat_classes %||% character())),  # exact CenSat class names
+    modules = !isFALSE((bm$modules %||% list())$enabled),                     # module terms alongside the families
+    module_distinct = as.character(unlist((bm$modules %||% list())$distinct_sites %||% character())),
+    gate_min_bins = as.integer((bm$site_gate %||% list())$min_bins %||% 50),          # site gate per term x class
+    gate_min_clusters = as.integer((bm$site_gate %||% list())$min_clusters %||% 10))
   bad <- setdiff(s$arms, c("all", "uniq")); if (length(bad)) stop("binding_models.arms: unknown read version(s) ", paste(bad, collapse = ", "), " (use all, uniq)")
   if (!s$count_transform %in% c("log2p1", "raw", "presence")) stop("binding_models.count_transform must be log2p1, raw or presence")
   if (!s$model_classes %in% c("censat", "censat_repeatmasker"))
@@ -103,6 +108,22 @@ load_model_annot <- function(cfg, B, s) {
   ## censat_repeatmasker: bins outside CenSat keep their RepeatMasker class (by bin midpoint), the rest are 'none'.
   if (s$model_classes == "censat") A[, class_name := fifelse(is_censat, class_name, "outside_censat")]
   A[, class_name := fifelse(is.na(class_name), "none", class_name)]
+  ## binding_models.exclude_censat_classes: exact CenSat class names (and outside_censat with model_classes censat).
+  ## Their bins leave every binding-model fit, like bins in exclude.bed. Counts before the exclusion are kept in
+  ## attr(A, "excluded") for the info tables.
+  if (length(s$exclude_censat_classes)) {
+    valid <- sort(unique(A$class_name[A$is_censat]))
+    if (s$model_classes == "censat") valid <- c(valid, "outside_censat")
+    bad <- setdiff(s$exclude_censat_classes, valid)
+    if (length(bad)) stop("binding_models.exclude_censat_classes: not a CenSat class of the bin table: ", paste(bad, collapse = ", "),
+                          " (classes: ", paste(valid, collapse = ", "), ")")
+    A[, excluded_class := class_name %in% s$exclude_censat_classes]
+    attr(A, "excluded") <- A[excluded_class == TRUE, .(bins = .N, bins_seq_ok = sum(keep_seq)), by = .(class = class_name)]
+    A[, keep_seq := keep_seq & !excluded_class]
+  } else {
+    A[, excluded_class := FALSE]
+    attr(A, "excluded") <- data.table(class = character(), bins = integer(), bins_seq_ok = integer())
+  }
   A
 }
 
@@ -148,6 +169,86 @@ motif_matrix <- function(B, A, fam, s) {
   X <- matrix(0, nrow(A), length(fam), dimnames = list(NULL, fam))
   X[cbind(st$row, match(st$family, fam))] <- switch(s$count_transform, log2p1 = log2(1 + st$n), raw = st$n, presence = 1)
   X
+}
+
+## ---------------------------------------------------------------- module terms
+## The module term of a bin: the sum of its member families' motif terms (binding_models.count_transform), i.e. the
+## family model with one shared coefficient per module: the estimate is the average per-family effect of the module.
+## Modules in binding_models.modules.distinct_sites instead count distinct sites (step 17, module_sites.tsv.gz;
+## overlapping sites of different member families once), transformed like the family counts.
+## Members: primary memberships (work/motifs/family_modules.tsv) among the model families; a model family without a
+## module enters as its own term. Returns term_id, kind (sum | distinct | family), members (";"-joined).
+module_terms <- function(cfg, fam, s) {
+  f <- file.path(cfg$work, "motifs", "family_modules.tsv")
+  if (!file.exists(f)) stop("module terms: ", f, " missing (step 05); or set binding_models.modules.enabled: false")
+  FM <- fread(f)[membership == "primary" & family_id %in% fam]
+  miss <- setdiff(s$module_distinct, FM$module_id)
+  if (length(miss)) stop("binding_models.modules.distinct_sites: no module ", paste(miss, collapse = ", "),
+                         " among the model families' primary modules (", paste(sort(unique(FM$module_id)), collapse = ", "), ")")
+  mt <- FM[!is.na(module_id), .(members = paste(sort(family_id), collapse = ";")), by = module_id][order(module_id)]
+  mt[, kind := fifelse(module_id %in% s$module_distinct, "distinct", "sum")]
+  lone <- setdiff(fam, FM[!is.na(module_id), family_id])
+  rbind(mt[, .(term_id = module_id, kind, members)], data.table(term_id = lone, kind = rep("family", length(lone)), members = lone))
+}
+
+## bins x module terms. Xf: transformed family matrix (columns = family ids) for the rows `rows` of A.
+module_matrix <- function(B, A, rows, Xf, mt, s) {
+  M <- matrix(0, length(rows), nrow(mt), dimnames = list(NULL, mt$term_id))
+  for (i in seq_len(nrow(mt))) if (mt$kind[i] != "distinct") {
+    m <- strsplit(mt$members[i], ";", fixed = TRUE)[[1]]
+    M[, i] <- rowSums(Xf[, m, drop = FALSE])
+  }
+  if (any(mt$kind == "distinct")) {
+    f <- file.path(B, "module_sites.tsv.gz")
+    if (!file.exists(f)) stop("binding_models.modules.distinct_sites is set but ", f, " is missing: rerun step 17")
+    st <- fread(cmd = sprintf("gzip -dc '%s'", f), colClasses = list(character = c("family", "chrom")))
+    idx <- A[, .(chrom, bin, row = .I)][, r := match(row, rows)][!is.na(r)]
+    for (m in mt$term_id[mt$kind == "distinct"]) {
+      x <- merge(st[family == m], idx, by = c("chrom", "bin"))
+      M[x$r, m] <- switch(s$count_transform, log2p1 = log2(1 + x$n), raw = x$n, presence = 1)
+    }
+  }
+  M
+}
+
+## Site coverage of every term (families, and module terms when enabled) in every model class and over all classes
+## (class ALL, the pooled fits), on the bins that pass the sequence filter and the exclusions (keep_seq). Coverage does
+## not depend on a sample: the input filter of each sample is not applied, so the gate keeps the same terms everywhere.
+##   bins_with_sites, clusters_with_sites (arrays / non-array blocks, the SE clusters), sites (raw counts; distinct for
+##   'distinct' modules). site_gate: pass when bins_with_sites >= min_bins and clusters_with_sites >= min_clusters.
+term_coverage <- function(cfg, B, A, fam, s) {
+  st <- fread(cmd = sprintf("gzip -dc '%s'", file.path(B, "sites.tsv.gz")), colClasses = list(character = c("family", "chrom")))
+  st <- st[family %in% fam]
+  K <- A[keep_seq == TRUE, .(chrom, bin, class = class_name, cluster)]
+  st <- merge(st, K, by = c("chrom", "bin"))
+  ## x has one row per term and bin (n = sites in the bin)
+  cov1 <- function(x, by) {
+    a <- x[, .(bins_with_sites = .N, clusters_with_sites = uniqueN(cluster), sites = sum(n)), by = by]
+    b <- x[, .(bins_with_sites = .N, clusters_with_sites = uniqueN(cluster), sites = sum(n)), by = setdiff(by, "class")][, class := "ALL"]
+    rbind(a, b, use.names = TRUE)
+  }
+  out <- cov1(st, c("family", "class"))[, `:=`(term_set = "families", term_id = family, kind = "family", members = family)][, family := NULL]
+  if (s$modules) {
+    mt <- module_terms(cfg, fam, s)
+    mm <- mt[kind != "distinct", .(family = strsplit(members, ";", fixed = TRUE)[[1]]), by = .(term_id, kind, members)]
+    ms <- merge(st, mm[, .(family, term_id)], by = "family", allow.cartesian = TRUE)[
+      , .(n = sum(n)), by = .(term_id, chrom, bin, class, cluster)]                 # one row per module and bin
+    m1 <- if (nrow(ms)) cov1(ms, c("term_id", "class")) else data.table()
+    if (any(mt$kind == "distinct")) {
+      ds <- fread(cmd = sprintf("gzip -dc '%s'", file.path(B, "module_sites.tsv.gz")), colClasses = list(character = c("family", "chrom")))
+      ds <- merge(ds[family %in% mt[kind == "distinct", term_id]], K, by = c("chrom", "bin"))
+      if (nrow(ds)) m1 <- rbind(m1, cov1(ds[, term_id := family][, family := NULL], c("term_id", "class")), use.names = TRUE)
+    }
+    if (nrow(m1)) out <- rbind(out, merge(m1, mt, by = "term_id")[, term_set := "modules"], use.names = TRUE)
+  }
+  ncls <- A[keep_seq == TRUE, .(class_bins = .N), by = .(class = class_name)]
+  ncls <- rbind(ncls, data.table(class = "ALL", class_bins = sum(A$keep_seq)))
+  out <- merge(out, ncls, by = "class", all.x = TRUE)
+  out[, per_class_fit := class == "ALL" | class_bins >= s$min_bins_per_class]
+  out[, site_gate := fifelse(bins_with_sites >= s$gate_min_bins & clusters_with_sites >= s$gate_min_clusters, "pass", "fail")]
+  setcolorder(out, c("term_set", "term_id", "kind", "members", "class", "class_bins", "per_class_fit", "bins_with_sites",
+                     "clusters_with_sites", "sites", "site_gate"))
+  out[order(term_set, term_id, class)]
 }
 
 ## strata: GC quantile bin x mappability bin (computed over the bins entering a fit)

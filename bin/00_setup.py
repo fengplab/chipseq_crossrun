@@ -470,6 +470,26 @@ def main():
         die("dna_physics needs the censat annotation (out-of-peak sites are matched on CenSat class)")
     if bmod.get("model_classes", "censat") not in ("censat", "censat_repeatmasker"):
         die("binding_models.model_classes must be censat or censat_repeatmasker")
+    exc = bmod.get("exclude_censat_classes") or []
+    if isinstance(exc, str) or not isinstance(exc, list) or not all(isinstance(x, str) and x.strip() for x in exc):
+        die(f"binding_models.exclude_censat_classes must be a list of CenSat class names, e.g. [hsat3, ct] (got {exc!r})")
+    if exc and not cfg.get("censat"):
+        die("binding_models.exclude_censat_classes needs the censat annotation")
+    bmm = bmod.get("modules") or {}
+    if not isinstance(bmm, dict):
+        die("binding_models.modules must be a block with enabled and distinct_sites")
+    dst = bmm.get("distinct_sites") or []
+    if isinstance(dst, str) or not isinstance(dst, list) or not all(isinstance(x, str) and x.strip() for x in dst):
+        die(f"binding_models.modules.distinct_sites must be a list of module ids, e.g. [M03] (got {dst!r})")
+    if dst and not bmm.get("enabled", True):
+        die("binding_models.modules.distinct_sites is set but binding_models.modules.enabled is false")
+    gate = bmod.get("site_gate") or {}
+    if not isinstance(gate, dict):
+        die("binding_models.site_gate must be a block with min_bins and min_clusters")
+    for key, dflt in (("min_bins", 50), ("min_clusters", 10)):
+        v = gate.get(key, dflt)
+        if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+            die(f"binding_models.site_gate.{key} must be a whole number >= 0 (got {v!r})")
     dbs = cfg.get("known_motif_dbs") or []
     for d in dbs:
         if not os.path.exists(d):
@@ -643,6 +663,9 @@ def main():
         "BIN_SIZE": reg.get("bin_size", 100000),
         "INPUT_PEAKS_DIR": os.path.abspath(reg["input_peaks_dir"]) if reg.get("input_peaks_dir") else "",
         "MODELS_ENABLED": "1" if bmod.get("enabled", True) else "0",
+        # binding-model module terms: modules counted as distinct sites are built in step 17 (bin_table.py module_sites)
+        "MODELS_MODULES_ENABLED": "1" if (bmod.get("modules") or {}).get("enabled", True) else "0",
+        "MODELS_MODULE_DISTINCT": ",".join((bmod.get("modules") or {}).get("distinct_sites") or []),
         "BINS_SIZE": bin_size,
         "BINS_SIZE_FIXED": "1" if bins_size_fixed else "0",
         "BINS_RECORD": bin_record,

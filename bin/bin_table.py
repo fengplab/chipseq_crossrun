@@ -5,6 +5,8 @@ Subcommands (all coordinates 0-based half-open, BED convention; bins tile each h
 
   annotate  per bin: repeat class, CenSat array ID, distance to the array edge, repeat fraction, mappability, GC, N fraction
   sites     per bin and motif family: number of FIMO sites whose midpoint lies in the bin
+  module_sites  per bin and selected module: distinct sites of its member families (overlapping sites of different
+            families count once; binding_models.modules.distinct_sites)
   signal    per bin and library: mean per-base fragment coverage (all reads; unique reads; two read-name halves) and
             the coverage-weighted mean fragment length
 
@@ -278,6 +280,83 @@ def cmd_sites(a):
     log(f"sites: {len(res):,} non-empty bin x family cells, {res.n.sum() if len(res) else 0:,} sites -> {a.name}")
 
 
+def read_fimo_sites(f, sizes, alias):
+    """One FIMO --text file -> DataFrame family, chrom, s0, e (0-based half-open), palindromes once, host chromosomes only."""
+    op = gzip.open if f.endswith(".gz") else open
+    with op(f, "rt") as fh:
+        first = fh.readline()
+    df = pd.read_csv(f, sep="\t", comment="#", usecols=[0, 2, 3, 4], header=0 if first.startswith("motif_id") else None,
+                     names=["family", "seq", "start", "stop"], dtype={"family": str, "seq": str})
+    df["chrom"] = df.seq.map(lambda x: alias.get(x, x))
+    df = df[df.chrom.isin(sizes)].drop_duplicates(["family", "chrom", "start", "stop"])
+    # FIMO is 1-based closed [start, stop] -> 0-based half-open [start - 1, stop)
+    return pd.DataFrame({"family": df.family.values, "chrom": df.chrom.values,
+                         "s0": df.start.values.astype(np.int64) - 1, "e": df.stop.values.astype(np.int64)})
+
+
+def distinct_clusters(s0, e, fam, frac):
+    """Sites sorted by start (0-based half-open) -> anchor start/end of each distinct site.
+
+    A site joins the open cluster when it is from a family not yet in the cluster and coincides with the cluster's
+    first site (its anchor): overlap >= frac x the shorter of the two widths (motifs.family_cooccupancy_overlap, the
+    rule that defines co-occupancy for the modules). Otherwise it opens a new cluster. Sites are only compared with the
+    anchor, never chained, so overlapping sites tiling a satellite array do not merge into one long cluster; two
+    overlapping sites of the same family stay two sites, as in the per-family counts."""
+    out_s, out_e = [], []
+    a_s = a_e = None
+    fams = set()
+    for x0, x1, f in zip(s0.tolist(), e.tolist(), fam.tolist()):
+        if a_s is not None and f not in fams:
+            ov = min(a_e, x1) - x0
+            if ov > 0 and ov >= frac * min(a_e - a_s, x1 - x0):
+                fams.add(f)
+                continue
+        if a_s is not None:
+            out_s.append(a_s); out_e.append(a_e)
+        a_s, a_e, fams = x0, x1, {f}
+    if a_s is not None:
+        out_s.append(a_s); out_e.append(a_e)
+    return np.asarray(out_s, dtype=np.int64), np.asarray(out_e, dtype=np.int64)
+
+
+def cmd_module_sites(a):
+    """Distinct sites of selected modules per bin: overlapping sites of different member families count once.
+    --members: module_id, family_id, fimo (one row per primary member). Output like sites.tsv.gz, with the module id
+    in the family column; a site is in the bin of its anchor's midpoint (as in sites.tsv.gz)."""
+    sizes = read_sizes(a.sizes, a.chroms)
+    alias = read_alias(a.alias) if a.alias else {}
+    w = a.bin
+    out = os.path.join(a.out, f"w{w}")
+    os.makedirs(out, exist_ok=True)
+    mem = pd.read_csv(a.members, sep="\t", dtype=str)
+    if mem.empty:
+        raise SystemExit("module_sites: no module members given")
+    parts = []
+    for mod, g in mem.groupby("module_id", sort=True):
+        sites = pd.concat([read_fimo_sites(f, sizes, alias) for f in g.fimo], ignore_index=True)
+        n_in = len(sites)
+        if not n_in:
+            log(f"module_sites: {mod}: no sites in {len(g)} member families")
+            continue
+        sites["fi"] = pd.Categorical(sites.family).codes
+        res = []
+        for chrom, c in sites.groupby("chrom", sort=False):
+            c = c.sort_values(["s0", "e", "fi"], kind="mergesort")
+            cs, ce = distinct_clusters(c.s0.values, c.e.values, c.fi.values, a.min_overlap)
+            b = ((cs + ce) // 2) // w                  # midpoint, 0-based
+            u, n = np.unique(b, return_counts=True)
+            res.append(pd.DataFrame({"family": mod, "chrom": chrom, "bin": u, "n": n}))
+        r = pd.concat(res, ignore_index=True)
+        log(f"module_sites: {mod}: {len(g)} member families, {n_in:,} member sites -> {int(r.n.sum()):,} distinct sites "
+            f"(overlap >= {a.min_overlap} x the shorter width merges sites of different families)")
+        parts.append(r)
+    res = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["family", "chrom", "bin", "n"])
+    tmp = os.path.join(out, a.name + ".tmp.gz")
+    res.to_csv(tmp, sep="\t", index=False, compression="gzip")
+    os.replace(tmp, os.path.join(out, a.name))           # written only on success
+    log(f"module_sites: {res.family.nunique() if len(res) else 0} modules -> {a.name}")
+
+
 # ------------------------------------------------------------------------------------------------ signal
 def cmd_signal(a):
     """One pass over a BAM: fragments (proper pairs, read 1 only; or single reads) on host nuclear chromosomes.
@@ -349,7 +428,7 @@ def cmd_signal(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("annotate", "sites", "signal"):
+    for name in ("annotate", "sites", "module_sites", "signal"):
         s = sp.add_parser(name)
         s.add_argument("--sizes", required=True, help="host nuclear chromosome sizes (canonical names)")
         s.add_argument("--bin", type=int, required=True)
@@ -361,6 +440,10 @@ def main():
     s.add_argument("--fasta"); s.add_argument("--fasta-names", help="canonical name -> FASTA name (work/annot/fasta_names.tsv)")
     s = sp.choices["sites"]
     s.add_argument("--fimo", nargs="+", required=True); s.add_argument("--name", default="sites.tsv.gz")
+    s = sp.choices["module_sites"]
+    s.add_argument("--members", required=True, help="TSV: module_id, family_id, fimo (primary members of each module)")
+    s.add_argument("--min-overlap", type=float, default=0.5, help="share of the shorter width two sites must overlap")
+    s.add_argument("--name", default="module_sites.tsv.gz")
     s = sp.choices["signal"]
     s.add_argument("--bam", required=True); s.add_argument("--name", required=True)
     s.add_argument("--unique-mapq", type=int, default=255); s.add_argument("--insert-max", type=int, default=2000)
@@ -368,7 +451,7 @@ def main():
     a = ap.parse_args()
     if a.bin < 1:
         sys.exit("[bin_table] --bin must be >= 1")
-    {"annotate": cmd_annotate, "sites": cmd_sites, "signal": cmd_signal}[a.cmd](a)
+    {"annotate": cmd_annotate, "sites": cmd_sites, "module_sites": cmd_module_sites, "signal": cmd_signal}[a.cmd](a)
 
 
 if __name__ == "__main__":

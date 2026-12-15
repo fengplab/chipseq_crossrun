@@ -41,6 +41,9 @@ table	column	description
 *	estimate	Estimated effect (see table description).
 *	se	Standard error of the estimate.
 *	p	P-value (see table description).
+*	term_set	Motif terms of the binding models: families = one term per motif family; modules = one term per module (sum of its primary member families' terms, or distinct sites for binding_models.modules.distinct_sites) plus each model family without a module.
+*	term_id	Model term: a family (F001, ...) or a module (M01, ...); in the modules set a family without a module keeps its family id.
+*	site_gate	pass / fail: the term has sites in at least binding_models.site_gate.min_bins bins spread over at least min_clusters arrays / blocks in this class (tables/table09p_models_term_coverage.tsv). Failing terms stay in the Level 1 fits and are left out of Levels 2-3.
 table01a_peak_summary	_table_	One row per sample: number of peaks, genome coverage, and summary statistics of peak width and fold enrichment (peak overview, Figures 1a, 1c, 1d).
 table01a_peak_summary	n_peaks	Number of peaks on genome chromosomes after renaming.
 table01a_peak_summary	bp_covered	Total base pairs covered by the sample's peaks (sum of peak widths).
@@ -600,11 +603,10 @@ table09c_design_associations	label_b	Readable name of the second variable.
 table09c_design_associations	cramers_v	Cramer's V (0 = unrelated, 1 = identical grouping of the samples).
 table09c_design_associations	n_samples	Number of modelled samples.
 table09c_design_associations	note	aliased (V >= 0.99) or strongly associated (V >= 0.7).
-table09d_models_level1_coefficients	_table_	Binding models, Level 1: every motif-family effect from every sample's fits (one row per sample x read version x model x repeat class x family).
+table09d_models_level1_coefficients	_table_	Binding models, Level 1: every motif-term effect (families, and module terms) from every sample's fits (one row per sample x read version x model x repeat class x family).
 table09d_models_level1_coefficients	arm	Read version: all = all reads; uniq = uniquely placed reads only (MAPQ >= bins.unique_mapq).
 table09d_models_level1_coefficients	model	per_class = one fit per repeat class (strata GC x mappability); pooled_adjusted = all classes, strata repeat class x GC x mappability; pooled_unadjusted = all classes, strata GC x mappability only.
 table09d_models_level1_coefficients	class	Repeat class of the per-class fit: a CenSat class or outside_censat (model_classes censat, the default); with censat_repeatmasker also RepeatMasker classes and none. ALL for the pooled fits.
-table09d_models_level1_coefficients	family_id	Motif family.
 table09d_models_level1_coefficients	estimate	Change in binding, log2(IP / input), per unit of the motif term (binding_models.count_transform), with every other model family in the same fit.
 table09d_models_level1_coefficients	se	Standard error of the estimate (see se_type).
 table09d_models_level1_coefficients	t	estimate / se.
@@ -612,7 +614,7 @@ table09d_models_level1_coefficients	p	Two-sided p-value of the estimate within t
 table09d_models_level1_coefficients	n_bins	Bins in the fit.
 table09d_models_level1_coefficients	n_clusters	Clusters in the fit (satellite arrays, and blocks of binding_models.nonarray_block bp outside arrays).
 table09d_models_level1_coefficients	se_type	Clustered by array / block, or heteroskedasticity-robust when the fit has fewer than binding_models.min_clusters clusters.
-table09d_models_level1_coefficients	status	estimated; not estimable in this class (no sites, or collinear with the strata or other families); fit failed.
+table09d_models_level1_coefficients	status	estimated; not estimable in this class (no sites, or collinear with the strata or other terms); fit failed.
 table09d_models_level1_coefficients	sample_id	Sample of the fit.
 table09e_models_level1_info	_table_	Binding models, Level 1: bins and libraries of each sample x read version fit, with the bins removed by each filter.
 table09e_models_level1_info	bin_size	Bin size, bp.
@@ -627,7 +629,11 @@ table09e_models_level1_info	library_ip	IP library size used for binding (fragmen
 table09e_models_level1_info	library_input	Input library size used for binding.
 table09e_models_level1_info	status	done, or skipped (no reads in this read version).
 table09e_models_level1_info	arm	Read version of the fit.
-table09f_models_motif_effects	_table_	Binding models, Levels 2-3: motif-family effects combined over samples (random-effects meta-analysis) and shrunk (ashr).
+table09e_models_level1_info	excluded_censat_classes	binding_models.exclude_censat_classes: CenSat classes whose bins were left out of every fit.
+table09e_models_level1_info	bins_excluded_censat	Bins of those classes that passed the other sequence filters (removed by the exclusion).
+table09e_models_level1_info	n_module_terms	Terms of the modules set (modules, and model families without a module); 0 with binding_models.modules.enabled false.
+table09e_models_level1_info	site_gate	The site gate thresholds used (binding_models.site_gate).
+table09f_models_motif_effects	_table_	Binding models, Levels 2-3: motif-term effects (families, and module terms) combined over samples (random-effects meta-analysis) and shrunk (ashr).
 table09f_models_motif_effects	k	Samples with an estimate.
 table09f_models_motif_effects	estimate	Effect pooled over samples (metafor::rma, REML; FE when k < 3), per unit of the motif term.
 table09f_models_motif_effects	se	Standard error of the pooled effect.
@@ -637,11 +643,11 @@ table09f_models_motif_effects	p	P-value of the pooled effect.
 table09f_models_motif_effects	tau2	Estimated variance of the effect between samples.
 table09f_models_motif_effects	I2	Percentage of the variation between samples' estimates beyond sampling error.
 table09f_models_motif_effects	method	Meta-analysis method (REML, FE, or failed).
-table09f_models_motif_effects	q	BH-adjusted p within read version x model.
-table09f_models_motif_effects	shrunk	Effect after empirical-Bayes shrinkage (ashr posterior mean), within read version x model.
+table09f_models_motif_effects	q	BH-adjusted p within read version x model x term set.
+table09f_models_motif_effects	shrunk	Effect after empirical-Bayes shrinkage (ashr posterior mean), within read version x model x term set.
 table09f_models_motif_effects	shrunk_sd	Posterior standard deviation of the shrunk effect.
 table09f_models_motif_effects	lfsr	Local false sign rate: probability that the sign of the shrunk effect is wrong.
-table09f_models_motif_effects	rank	Rank by shrunk effect within read version x model (1 = largest positive).
+table09f_models_motif_effects	rank	Rank by shrunk effect within read version x model x term set (1 = largest positive).
 table09g_models_condition_effects	_table_	Binding models, Levels 2-3: change in each motif effect with each model term (meta-regression), shrunk (ashr).
 table09g_models_condition_effects	term	Model term: covariate__level, relative to the covariate's reference level (tables/table09b_design_estimability.tsv).
 table09g_models_condition_effects	estimate	Change in the motif effect in samples with this level (meta-regression coefficient).
@@ -651,26 +657,26 @@ table09g_models_condition_effects	qm_p	P-value of the omnibus test of all terms 
 table09g_models_condition_effects	tau2_residual	Variance between samples not explained by the terms.
 table09g_models_condition_effects	k	Samples with an estimate.
 table09g_models_condition_effects	status	estimated; no variation among the samples with an estimate; too few samples for the meta-regression.
-table09g_models_condition_effects	q	BH-adjusted p within read version x model x term.
-table09g_models_condition_effects	shrunk	Change after ashr shrinkage, within read version x model x term.
+table09g_models_condition_effects	q	BH-adjusted p within read version x model x term set x term.
+table09g_models_condition_effects	shrunk	Change after ashr shrinkage, within read version x model x term set x term.
 table09g_models_condition_effects	shrunk_sd	Posterior standard deviation.
 table09g_models_condition_effects	lfsr	Local false sign rate.
 table09h_models_before_after	_table_	Motif effects pooled over repeat classes, ignoring repeat class (unadjusted) and within repeat class (adjusted).
 table09h_models_before_after	re:^(estimate|se|shrunk|shrunk_sd|lfsr)_pooled_(adjusted|unadjusted)$	As in table09f_models_motif_effects, for the pooled fit within repeat class (adjusted) or ignoring it (unadjusted).
 table09h_models_before_after	difference	Unadjusted minus adjusted effect.
 table09h_models_before_after	share_explained_by_repeat_context	1 - adjusted / unadjusted, when the unadjusted effect is more than 2 SE from zero: the share of the apparent effect accounted for by repeat class.
-table09i_models_validation	_table_	Held-out satellite arrays summarised over samples.
+table09i_models_validation	_table_	Held-out satellite arrays summarised over samples; terms passing the site gate only.
 table09i_models_validation	n_samples	Samples with a result.
 table09i_models_validation	mean_delta_mse	Mean delta_mse over samples.
 table09i_models_validation	median_delta_mse	Median delta_mse over samples.
-table09i_models_validation	samples_improved	Samples in which leaving the family out made held-out prediction worse (delta_mse > 0).
-table09i_models_validation	mean_mse_full	Mean MSE with all families.
+table09i_models_validation	samples_improved	Samples in which leaving the term out made held-out prediction worse (delta_mse > 0).
+table09i_models_validation	mean_mse_full	Mean MSE with all terms of the set.
 table09i_models_validation	mean_relative_delta	mean_delta_mse / mean_mse_full.
-table09j_models_validation_by_sample	_table_	Held-out satellite arrays: per sample, class and family, the change in prediction error when the family is left out.
+table09j_models_validation_by_sample	_table_	Held-out satellite arrays: per sample, class and term, the change in prediction error when the term is left out.
 table09j_models_validation_by_sample	n_arrays	Arrays of the class in the sample's filtered bins.
 table09j_models_validation_by_sample	folds_used	Folds with a prediction.
-table09j_models_validation_by_sample	mse_full	Mean squared error of held-out binding with all families (mean over folds).
-table09j_models_validation_by_sample	delta_mse	MSE without the family minus MSE with it (mean over folds); positive = the family improves held-out prediction.
+table09j_models_validation_by_sample	mse_full	Mean squared error of held-out binding with all terms of the set (mean over folds); the same for every term of a set, sample and class.
+table09j_models_validation_by_sample	delta_mse	MSE without the term minus MSE with it (mean over folds); positive = the term improves held-out prediction.
 table09j_models_validation_by_sample	delta_mse_sd	Standard deviation of delta_mse over folds.
 table09k_models_read_version_agreement	_table_	Overall per-class motif effects from all reads and from uniquely placed reads.
 table09k_models_read_version_agreement	re:^(estimate|se|shrunk)_(all|uniq)$	As in table09f_models_motif_effects, for all reads or uniquely placed reads.
@@ -703,6 +709,26 @@ table09o_models_similarity_icc	R2	Share of the between-sample variation lying be
 table09o_models_similarity_icc	icc	Intraclass correlation, one-way: (MSB - MSW) / (MSB + (n0 - 1) MSW).
 table09o_models_similarity_icc	p	Permutation p-value.
 table09o_models_similarity_icc	n_samples	Samples in the test (those with a usable ceiling).
+table09p_models_term_coverage	_table_	Binding models, step 18: site coverage of every term in every model class (class ALL = all classes, for the pooled fits), on the bins passing the sequence filter and the CenSat exclusions (before each sample's input filter), and the site gate.
+table09p_models_term_coverage	kind	family; sum = module term summing its members' terms; distinct = module term counting distinct sites.
+table09p_models_term_coverage	members	Families of the term (';'-separated).
+table09p_models_term_coverage	class_bins	Bins of the class on which coverage is counted.
+table09p_models_term_coverage	per_class_fit	TRUE when the class has at least binding_models.min_bins_per_class bins (it gets per-class fits; the input filter can still drop a few bins per sample). Always TRUE for ALL.
+table09p_models_term_coverage	bins_with_sites	Bins of the class with at least one site of the term.
+table09p_models_term_coverage	clusters_with_sites	Arrays / non-array blocks (the standard-error clusters) holding those bins.
+table09p_models_term_coverage	sites	Sites of the term in the class (sum over member families for summed modules; distinct sites for distinct modules).
+table09q_models_site_gate_tuning	_table_	Choosing binding_models.site_gate: per term set and coverage measure, the percentiles of the coverage over the per-class comparisons (term x class with per_class_fit, class not ALL), the threshold that gates out the comparisons at or below each percentile, and the share it gates out on its own.
+table09q_models_site_gate_tuning	dimension	clusters_with_sites (min_clusters) or bins_with_sites (min_bins).
+table09q_models_site_gate_tuning	percentile	Percentile of the coverage over the comparisons.
+table09q_models_site_gate_tuning	threshold	Percentile value + 1: as min_clusters or min_bins, it gates out every comparison at or below the percentile value.
+table09q_models_site_gate_tuning	share_gated_out	Share of the comparisons this threshold gates out on its own (more than the percentile when several comparisons share the value).
+table09q_models_site_gate_tuning	comparisons	Per-class comparisons of the term set.
+table09r_models_family_vs_module_fit	_table_	Held-out satellite arrays: prediction error of the full family model and of the full module model on the same folds, per class, over samples. Similar error = the per-family differences inside modules are not supported by held-out data.
+table09r_models_family_vs_module_fit	n_samples	Samples with both models evaluated in the class.
+table09r_models_family_vs_module_fit	mean_mse_families	Mean held-out MSE of the family model.
+table09r_models_family_vs_module_fit	mean_mse_modules	Mean held-out MSE of the module model.
+table09r_models_family_vs_module_fit	mean_relative_difference	Mean of (module MSE - family MSE) / family MSE: negative = the module model predicts held-out arrays better.
+table09r_models_family_vs_module_fit	samples_modules_as_good	Samples where the module model's MSE is at most the family model's.
 xstreme_motifs	_table_	Every motif row from each sample's XSTREME output (xstreme.tsv), de novo and known.
 xstreme_motifs	is_denovo	TRUE if the motif was discovered de novo (STREME or MEME), FALSE if it is a known motif XSTREME scored.
 xstreme_motifs	in_combined_meme	TRUE if the motif's matrix is in the run's combined.meme file and at least motifs.min_width bp long, i.e. it enters cross-run clustering.
