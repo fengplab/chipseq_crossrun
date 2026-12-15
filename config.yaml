@@ -335,6 +335,17 @@ binding_models:
   input_min_quantile: 0.01       # bins whose input (per million fragments) is below this quantile of non-zero input are left out
   nonarray_block: 1000000        # SE clusters: a satellite array, or a block of this many bp outside arrays
   min_clusters: 10               # a fit with fewer clusters gets heteroskedasticity-robust SEs instead of clustered ones
+  exclude_censat_classes: []     # CenSat classes left out of every binding-model fit, exact names as in the bin table
+                                 #   (e.g. [hsat3, ct]; outside_censat too with model_classes censat). Step 18 stops on an
+                                 #   unknown name and lists the classes. Bins removed: tables/table09e_models_level1_info.tsv
+  modules:                       # module terms (Figure 9h), fitted beside the families in every Level 1 task
+    enabled: true
+    distinct_sites: []           # module ids (from step 05, e.g. [M03]) whose term counts distinct sites (overlapping
+                                 #   sites of different member families once, motifs.family_cooccupancy_overlap) instead of
+                                 #   summing the member families' terms. Module ids change when step 05 re-clusters.
+  site_gate:                     # a term x class passes when its sites fall in >= min_bins bins over >= min_clusters arrays /
+    min_bins: 50                 #   blocks (the SE clusters). Failing terms stay in the fits and are left out of Levels 2-3.
+    min_clusters: 10             #   Tune with tables/table09q_models_site_gate_tuning.tsv (step 18; see the README)
   level1_mode: slurm             # slurm = step 19 prints the sbatch command for models/level1.sbatch and stops
                                  #   (with bins.size set: submits it with sbatch --wait and continues) | inline = run in step 19
   level1_threads: 8              # fixest threads per Level 1 fit (match --cpus-per-task of models/level1.sbatch)

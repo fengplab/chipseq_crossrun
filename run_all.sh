@@ -8,7 +8,8 @@
 #          12 DNA physical properties of the motif sites (dna_physics.enabled; off by default)
 #          13 R: regions (Q4) | 14 R: metadata (Q5)
 #          15 QC computations (mappability, insert sizes) | 16 R: QC
-#          17 bin table (annotation, motif sites, signal per library, drift check) | 18 R: binding models (Stage 0 design)
+#          17 bin table (annotation, motif sites, signal per library, drift check) | 18 R: binding models (Stage 0 design,
+#             term site coverage and the site gate)
 #          19 binding models, Level 1: one fit per sample and read version (inline, or a Slurm array job: models/level1.sbatch)
 #          20 R: binding models, Levels 2-3 (meta-regression, shrinkage) | 21 R: binding models, sample similarity
 #          22 extra figures, not in the report: coverage along every contig, pie charts, insert sizes (<outdir>/extra/)
@@ -110,7 +111,7 @@ step 14 "Q5 metadata"           Rscript "$ROOT/R/50_metadata.R" "$CFG"
 step 15 "QC computations"       bash "$ROOT/steps/15_qc.sh" "$ENV"
 step 16 "QC analysis"           Rscript "$ROOT/R/60_qc.R" "$CFG"
 step 17 "bin table"             bash "$ROOT/steps/17_bin_table.sh" "$ENV"
-step 18 "binding models: design"      Rscript "$ROOT/R/65_design.R" "$CFG"
+step 18 "binding models: design"      bash -c 'set -euo pipefail; Rscript "$1/R/65_design.R" "$2"; Rscript "$1/R/66_term_coverage.R" "$2"' _ "$ROOT" "$CFG"
 step 19 "binding models: Level 1"     bash "$ROOT/steps/19_level1.sh" "$ENV"
 step 20 "binding models: Levels 2-3"  Rscript "$ROOT/R/72_levels23.R" "$CFG"
 step 21 "binding models: similarity"  Rscript "$ROOT/R/74_similarity.R" "$CFG"

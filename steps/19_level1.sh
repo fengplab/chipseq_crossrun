@@ -9,7 +9,8 @@
 #            With bins.size set in the config (bin tuning decided; BINS_SIZE_FIXED=1), it instead submits the array
 #            job itself with sbatch --wait, checks every task finished, and returns so run_all.sh goes on to 20-23.
 #            It refuses to submit while a Level 1 array job for this outdir is still queued or running.
-# A task is up to date when its info.tsv says done/skipped and is newer than the bin table, the design matrix and the config.
+# A task is up to date when its info.tsv says done/skipped and is newer than the bin table, the design matrix, the term
+# coverage (step 18: terms, modules, exclusions, site gate) and the config.
 source "$1"; source "$(dirname "$0")/../bin/lib.sh"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [[ "${MODELS_ENABLED:-1}" == "1" ]] || { log "binding models disabled (binding_models.enabled: false); skipping"; exit 0; }
@@ -17,6 +18,7 @@ M="$WORK/models"; L="$M/level1"; mkdir -p "$L"
 B="$WORK/bins/w${BINS_SIZE:?no bin size; set bins.size or bins.tuning_record and rerun step 0}"
 [[ -s "$B/libraries.tsv" ]] || { log "ERROR: $B/libraries.tsv missing; run step 17 first"; exit 1; }
 [[ -s "$M/design_matrix.tsv" ]] || { log "ERROR: $M/design_matrix.tsv missing; run step 18 first"; exit 1; }
+[[ -s "$M/term_coverage.tsv" ]] || { log "ERROR: $M/term_coverage.tsv missing; run step 18 first"; exit 1; }
 read -r MODE ARMS < <(python3 - "$CONFIG_YAML" <<'PY'
 import sys, yaml
 bm = (yaml.safe_load(open(sys.argv[1])) or {}).get("binding_models") or {}
@@ -38,7 +40,7 @@ N=$(wc -l < "$M/level1_tasks.tsv")
 stale=()
 while IFS=$'\t' read -r s a; do
     f="$L/${s}__${a}.info.tsv"
-    if [[ ! -s "$f" ]] || ! grep -qE $'(^|\t)(done|skipped[^\t]*)(\t|$)' "$f" || [[ "$B/manifest.tsv" -nt "$f" || "$M/design_matrix.tsv" -nt "$f" || "$CONFIG_YAML" -nt "$f" ]]; then
+    if [[ ! -s "$f" ]] || ! grep -qE $'(^|\t)(done|skipped[^\t]*)(\t|$)' "$f" || [[ "$B/manifest.tsv" -nt "$f" || "$M/design_matrix.tsv" -nt "$f" || "$M/term_coverage.tsv" -nt "$f" || "$CONFIG_YAML" -nt "$f" ]]; then
         stale+=("$s"$'\t'"$a")
     fi
 done < "$M/level1_tasks.tsv"
