@@ -63,7 +63,10 @@ signal_one() {
         --bam "$bam" --name "$name" --unique-mapq "$BINS_UNIQUE_MAPQ" --insert-max "$BINS_INSERT_MAX" --threads 2
 }
 export -f signal_one
-export D W SIZES BINS_UNIQUE_MAPQ BINS_INSERT_MAX
+# signal_one and drift_one run in child shells (xargs bash -c): every variable they read must be exported here.
+# ROOT and B used to be exported by the FIMO block that moved to bin/genome_fimo.sh (6d41540); WORK and the
+# other settings come exported from config.env.
+export ROOT B D W SIZES BINS_UNIQUE_MAPQ BINS_INSERT_MAX
 cut -f3 "$D/.libs.tmp" | sort -u | xargs -P "$THREADS" -I{} bash -c 'signal_one "$@"' _ {}
 { printf "sample_id\tlibrary\tname\tdir\n"
   while IFS=$'\t' read -r s lib bam; do n=$(lib_name "$bam"); printf "%s\t%s\t%s\t%s\n" "$s" "$lib" "$n" "$D/$n"; done < "$D/.libs.tmp"; } > "$D/libraries.tsv"
