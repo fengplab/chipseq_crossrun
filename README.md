@@ -757,6 +757,50 @@ a grouping rather than a trend. `--rank-column` correlates against another colum
 
 Writes `<shape table>_vs_activation.tsv` (`--out` to change the prefix).
 
+## ERV report (`extra/erv/`)
+
+`extra/erv/erv_report.py` builds one folder answering where a set of ERV elements sits in the run: in the genome, in
+the peaks, in the motif families and modules, and in CenSat. Cluster login node (or laptop), crossrun environment
+active, minutes; nothing in the run is changed.
+
+It exists because the element name is lost twice in the pipeline: step 01 reduces the RepeatMasker annotation to
+`class/family` (`LTR/ERVK`), so `LTR7`, `LTR17` and `HERVK-int` survive only in the original annotation, and the bin
+table reduces RepeatMasker further to the class (`LTR`), so the binding models cannot resolve ERVK at all. The script
+goes back to the annotation step 01 read (the `repeatmasker:` path recorded in `work/config.env`, a bigBed, BED,
+`rmsk.txt` or `.out`) and keeps the names. An annotation without class and family columns cannot distinguish ERVK,
+and the script stops and says so.
+
+    python3 extra/erv/erv_report.py --crossrun <outdir> --family ERVK --name 'LTR7*' --name LTR17 \
+        [--top20-fasta top_peaks.fa] [--erv-like-pct 20] [--q12 chr1:START-END] [--genome-wide]
+
+`--family` matches the RepeatMasker family exactly; `--name` matches an element name, or a prefix when it ends in
+`*`. The union is the "ERV set", and every table reports the names one by one as well. **chr1q12** is worked out
+from the CenSat annotation as the largest merged hsat2/hsat3 block on the q arm of chr1 (`--q12-gap`, default
+100 kb), taking only blocks that start after the chr1 alpha-satellite array; `--q12 chr1:START-END` overrides it.
+That is the satellite block, not a cytoband call, and the coordinates used are written to the output.
+
+Written to `<outdir>/extra/erv` (or `--out`), with a `README.txt` naming every file:
+
+| File | Content |
+| - | - |
+| `erv00_sites`, `erv00_inputs` | every selected repeat copy; the annotation, selection, chr1q12 definition and settings |
+| `erv01_sites_by_chromosome` | copies per element and chromosome, with copies and bp in chr1q12 |
+| `erv02_peaks_in_erv` | one row per peak × overlapping copy, with `signal_value` and the overlap in bp |
+| `erv03_peaks_in_erv_summary` | per sample: peaks in the ERV set, in chr1q12, a Fisher test against the other samples pooled (BH), and the median signal in and outside |
+| `erv04_motif_sites_in_erv_per_sample`, `erv04b_..._genome_wide` | motif sites in peak windows falling in the ERV set, per family and element; with `--genome-wide`, the same over the whole genome |
+| `erv05_erv_like_families`, `erv06_erv_like_modules` | the share of each family's peak sites in the ERV set, the `--erv-like-pct` flag, the best ERV-like Dfam match, and the same aggregated to modules |
+| `erv07_censat_by_erv` | per CenSat class: ERV copies and bp in it, ERV bp per Mb, and the ERV-like families' sites |
+| `erv08_top_peaks` | the top `--top-n` peaks of each sample by `signal_value`, flagged for ERV, CenSat class and chr1q12 |
+| `erv09`, `erv10` | with `--top20-fasta`: FIMO of the family representatives in those sequences, per sequence and family |
+| figures | copies per chromosome; peak signal in versus outside the ERV set; the ERV-like share per family |
+
+Also copied in unchanged: the `LTR/*` rows of `table03a_repeat_enrichment` (the shuffled-peak null, at class level),
+`table03c`, `table02a`, `table02m`, `table02h`, `table02f` and the RepeatMasker and module figures.
+
+`--erv-like-pct` is a reporting cut, not a test, and `erv03`'s Fisher test compares samples with each other; the
+genome-wide null for the whole class is the shuffle test already in `table03a`. `--genome-wide` reads the whole FIMO
+cache (around 10^8 sites), so submit that one with `sbatch` rather than running it on the login node.
+
 ## Testing
 
 ```bash
