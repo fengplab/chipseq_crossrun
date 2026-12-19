@@ -14,6 +14,11 @@
 #                                                                chromosome, in and outside peaks (motifs.genome_sites)
 #   work/bins/fimo/                                              the genome-wide FIMO scans (shared with step 17)
 source "$1"; source "$(dirname "$0")/../bin/lib.sh"
+FEATURE_SETS="repeatmasker censat"
+if [[ "${CENSAT_SECONDARY:-0}" == "1" && -s "$WORK/annot/censat_secondary.class.bed" ]]; then
+    FEATURE_SETS="$FEATURE_SETS censat_secondary"
+fi
+export FEATURE_SETS
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$WORK/scan" "$WORK/known/sea"
 REPS="$WORK/motifs/family_reps.meme"
@@ -89,9 +94,11 @@ scan_sample() {
         grep -q "^RANK" "$o.family_sea.tsv.tmp" || { log "ERROR: SEA (motif families) output for $s has no header"; return 1; }
         mv "$o.family_sea.tsv.tmp" "$o.family_sea.tsv"
     fi
-    # motif sites (midpoint) in repeat / censat labels
+    # motif sites (midpoint) in repeat / censat labels. A site midpoint lies in exactly one CenSat record, so
+    # under censat_secondary it is counted once per secondary class of that record (not mutually exclusive);
+    # that feature set's ANY row counts sites in a record that has at least one secondary class.
     printf "sample_id\tfamily_id\tfeature_set\tlabel\tn_sites\n" > "$o.site_labels.tsv"
-    for fs in repeatmasker censat; do
+    for fs in $FEATURE_SETS; do
         local cb="$WORK/annot/$fs.class.bed"
         [[ -s "$cb" ]] || continue
         zcat "$o.peaks.sites.bed.gz" \
@@ -227,19 +234,26 @@ if [[ -n "${GENOME_SITES:-}" ]]; then
         [[ -s "$WORK/peaks/$s.bed5" ]] || { log "ERROR: $WORK/peaks/$s.bed5 missing (step 01)"; exit 1; }
         peak_files+=("$WORK/peaks/$s.bed5")
     done < <(sample_col sample_id)
-    stamp="$(md5sum < "$WORK/bins/fimo/families.tsv" | cut -c1-12);$(md5sum < "$WORK/annot/censat.class.bed" | cut -c1-12);$(cat "${peak_files[@]}" | md5sum | cut -c1-12);$HOST_EXCLUDE;$(md5sum < "$ROOT/bin/genome_sites.py" | cut -c1-12)"
+    gs_sec=()
+    if [[ "${CENSAT_SECONDARY:-0}" == "1" ]]; then
+        [[ -s "$WORK/annot/censat.secondary_sets.tsv" ]] || { log "ERROR: $WORK/annot/censat.secondary_sets.tsv missing (step 01)"; exit 1; }
+        gs_sec=(--censat-secondary-sets "$WORK/annot/censat.secondary_sets.tsv")
+    fi
+    stamp="$(md5sum < "$WORK/bins/fimo/families.tsv" | cut -c1-12);$(md5sum < "$WORK/annot/censat.class.bed" | cut -c1-12);sec=$CENSAT_SECONDARY:$(cat ${gs_sec[@]+"$WORK/annot/censat.secondary_sets.tsv"} /dev/null | md5sum | cut -c1-12);$(cat "${peak_files[@]}" | md5sum | cut -c1-12);$HOST_EXCLUDE;$(md5sum < "$ROOT/bin/genome_sites.py" | cut -c1-12)"
     if [[ ! -s "$GS.by_censat.tsv" || ! -f "$GS.stamp" || "$(cat "$GS.stamp")" != "$stamp" ]]; then
         log "genome-wide sites by CenSat class and chromosome ($(($(wc -l < "$WORK/bins/fimo/families.tsv") - 1)) families, ${#peak_files[@]} peak files)"
         # shellcheck disable=SC2086
         python3 "$ROOT/bin/genome_sites.py" --families "$WORK/bins/fimo/families.tsv" --sizes "$WORK/annot/genome.sizes" \
-            --alias "$WORK/annot/chrom_alias.tsv" --censat "$WORK/annot/censat.class.bed" --peaks "${peak_files[@]}" \
+            --alias "$WORK/annot/chrom_alias.tsv" --censat "$WORK/annot/censat.class.bed" \
+            ${gs_sec[@]+"${gs_sec[@]}"} \
+            --peaks "${peak_files[@]}" \
             --exclude $HOST_EXCLUDE --out "$GS"
         printf "%s\n" "$stamp" > "$GS.stamp"
     else
         log "genome-wide sites: reusing $GS.*"
     fi
 else
-    rm -f "$GS".by_censat.tsv "$GS".by_chrom.tsv "$GS".run_info.tsv "$GS".stamp   # off: no stale tables
+    rm -f "$GS".by_censat.tsv "$GS".by_censat_secondary.tsv "$GS".by_chrom.tsv "$GS".run_info.tsv "$GS".stamp   # off: no stale tables
 fi
 
 # Co-occupancy modules of the final families (motifs.family_cooccupancy_mode: modules): families are grouped, never

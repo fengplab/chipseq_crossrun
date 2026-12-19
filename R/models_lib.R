@@ -32,7 +32,21 @@ bm_settings <- function(cfg) {
     modules = !isFALSE((bm$modules %||% list())$enabled),                     # module terms alongside the families
     module_distinct = as.character(unlist((bm$modules %||% list())$distinct_sites %||% character())),
     gate_min_bins = as.integer((bm$site_gate %||% list())$min_bins %||% 50),          # site gate per term x class
-    gate_min_clusters = as.integer((bm$site_gate %||% list())$min_clusters %||% 10))
+    gate_min_clusters = as.integer((bm$site_gate %||% list())$min_clusters %||% 10),
+    ## CenSat secondary classes. The primary fits keep every bin and carry the secondary classes as covariates
+    ## (secondary_covariate); the secondary analysis is a separate set of fits stratified by secondary class,
+    ## over the bins that have one (secondary_strata). Its gates are separate because secondary classes are
+    ## fewer and more clustered in space than the primary ones.
+    secondary_covariate = isTRUE((bm$secondary %||% list())$covariate %||% TRUE),
+    secondary_strata = isTRUE((bm$secondary %||% list())$strata %||% TRUE),
+    secondary_multilabel = (bm$secondary %||% list())$multilabel %||% "hold_out",   # hold_out | duplicate | composite
+    secondary_min_bins = as.integer((bm$secondary %||% list())$min_bins_per_class %||% 200),
+    secondary_min_cov_bins = as.integer(((bm$secondary %||% list())$site_gate %||% list())$min_bins %||% 20),
+    secondary_min_cov_clusters = as.integer(((bm$secondary %||% list())$site_gate %||% list())$min_clusters %||% 4),
+    secondary_covariate_min_bins = as.integer((bm$secondary %||% list())$covariate_min_bins %||% 200),
+    exclude_secondary_classes = as.character(unlist((bm$secondary %||% list())$exclude %||% character())))
+  if (!s$secondary_multilabel %in% c("hold_out", "duplicate", "composite"))
+    stop("binding_models.secondary.multilabel must be hold_out, duplicate or composite")
   bad <- setdiff(s$arms, c("all", "uniq")); if (length(bad)) stop("binding_models.arms: unknown read version(s) ", paste(bad, collapse = ", "), " (use all, uniq)")
   if (!s$count_transform %in% c("log2p1", "raw", "presence")) stop("binding_models.count_transform must be log2p1, raw or presence")
   if (!s$model_classes %in% c("censat", "censat_repeatmasker"))
@@ -86,7 +100,7 @@ model_libraries <- function(cfg, B) {
 ## ---------------------------------------------------------------- bins, filter, binding
 ## annotation + filter flags shared by every sample (blacklist / include, N fraction)
 load_model_annot <- function(cfg, B, s) {
-  A <- load_annot(B, cols = c("class", "array_id", "edge_dist", "mappability", "gc", "n_frac"))
+  A <- load_annot(B, cols = c("class", "array_id", "edge_dist", "mappability", "gc", "n_frac", "secondary_set"))
   m <- bin_manifest(B); bs <- m$bin_size[1]
   A[, `:=`(start = bin * bs, end = pmin(bin * bs + bin_len, bin * bs + bs))]
   A[, keep_seq := !is.na(n_frac) & n_frac <= s$max_n_frac & !is.na(gc) & !is.na(mappability)]
@@ -124,7 +138,50 @@ load_model_annot <- function(cfg, B, s) {
     A[, excluded_class := FALSE]
     attr(A, "excluded") <- data.table(class = character(), bins = integer(), bins_seq_ok = integer())
   }
+  ## CenSat secondary classes: secondary_set is the set of the record holding the bin midpoint (0 = none),
+  ## resolved through <bins>/w<size>/secondary_sets.tsv. Only the set id and the number of members are kept on A
+  ## (one row per bin, genome-wide); the labels are expanded on the model subset by secondary_long().
+  SS <- file.path(B, "secondary_sets.tsv")
+  setalloccol(A)                      # A comes from a chain of [ ] calls: make room for the new columns
+  if ("secondary_set" %in% names(A) && file.exists(SS)) {
+    ss <- fread(SS, colClasses = list(character = "members"))
+    if (length(s$exclude_secondary_classes)) {
+      valid <- unique(unlist(strsplit(ss$members[ss$members != "NA"], ",", fixed = TRUE)))
+      bad <- setdiff(s$exclude_secondary_classes, valid)
+      if (length(bad)) stop("binding_models.secondary.exclude: not a CenSat secondary class of the bin table: ",
+                            paste(bad, collapse = ", "), " (", length(valid), " classes; see tables/table03h)")
+      ss[, members := vapply(strsplit(members, ",", fixed = TRUE), function(v) {
+        v <- setdiff(v[v != "NA"], s$exclude_secondary_classes); if (!length(v)) "NA" else paste(v, collapse = ",") },
+        character(1))]
+      ss[, n_secondary := fifelse(members == "NA", 0L, lengths(strsplit(members, ",", fixed = TRUE)))]
+    }
+    bad <- setdiff(unique(A$secondary_set), ss$set_id)
+    if (length(bad)) stop(SS, ": the bin table uses set id(s) ", paste(head(bad, 5), collapse = ", "),
+                          " that it does not define; rerun step 17 after step 01")
+    set(A, j = "n_secondary", value = ss$n_secondary[match(A$secondary_set, ss$set_id)])
+    setattr(A, "secondary_sets", ss)
+  } else {
+    set(A, j = "secondary_set", value = 0L); set(A, j = "n_secondary", value = 0L)
+    setattr(A, "secondary_sets", data.table(set_id = 0L, members = "NA", n_secondary = 0L))
+  }
   A
+}
+
+## Secondary-class labels of a set of bins: one row per bin index and secondary class.
+##   hold_out  (default) bins whose record lists several secondary classes are left out of the secondary fits:
+##             they would otherwise enter more than one stratum and make the strata non-independent
+##   duplicate every bin enters the stratum of each of its secondary classes (strata share bins)
+##   composite the whole member list is one stratum ('A,B' is its own class, independent of 'A' and 'B')
+secondary_long <- function(A, idx, s) {
+  ss <- attr(A, "secondary_sets")
+  d <- data.table(i = idx, set_id = A$secondary_set[idx], n = A$n_secondary[idx])[n > 0]
+  if (!nrow(d)) return(data.table(i = integer(), secondary_class = character()))
+  if (s$secondary_multilabel == "hold_out") d <- d[n == 1L]
+  if (s$secondary_multilabel == "composite")
+    return(merge(d[, .(i, set_id)], ss[, .(set_id, secondary_class = members)], by = "set_id")[, .(i, secondary_class)])
+  ## expand once per set, not once per bin
+  ex <- ss[n_secondary > 0, .(secondary_class = strsplit(members, ",", fixed = TRUE)[[1]]), by = set_id]
+  merge(d[, .(i, set_id)], ex, by = "set_id", allow.cartesian = TRUE)[, .(i, secondary_class)]
 }
 
 ## binding of one sample in one read version, with the input filter; NULL when the version has no reads
@@ -216,10 +273,20 @@ module_matrix <- function(B, A, rows, Xf, mt, s) {
 ## not depend on a sample: the input filter of each sample is not applied, so the gate keeps the same terms everywhere.
 ##   bins_with_sites, clusters_with_sites (arrays / non-array blocks, the SE clusters), sites (raw counts; distinct for
 ##   'distinct' modules). site_gate: pass when bins_with_sites >= min_bins and clusters_with_sites >= min_clusters.
-term_coverage <- function(cfg, B, A, fam, s) {
+term_coverage <- function(cfg, B, A, fam, s, stratum = "primary") {
   st <- fread(cmd = sprintf("gzip -dc '%s'", file.path(B, "sites.tsv.gz")), colClasses = list(character = c("family", "chrom")))
   st <- st[family %in% fam]
-  K <- A[keep_seq == TRUE, .(chrom, bin, class = class_name, cluster)]
+  if (stratum == "primary") {
+    K <- A[keep_seq == TRUE, .(chrom, bin, class = class_name, cluster)]
+    n_all <- nrow(K)
+    g_bins <- s$gate_min_bins; g_clusters <- s$gate_min_clusters; g_class <- s$min_bins_per_class
+  } else {
+    ## one row per bin and secondary class (see secondary_long for multi-label bins)
+    sl <- secondary_long(A, which(A$keep_seq), s)
+    K <- cbind(A[sl$i, .(chrom, bin, cluster)], class = sl$secondary_class)
+    n_all <- uniqueN(sl$i)
+    g_bins <- s$secondary_min_cov_bins; g_clusters <- s$secondary_min_cov_clusters; g_class <- s$secondary_min_bins
+  }
   st <- merge(st, K, by = c("chrom", "bin"))
   ## x has one row per term and bin (n = sites in the bin)
   cov1 <- function(x, by) {
@@ -241,13 +308,15 @@ term_coverage <- function(cfg, B, A, fam, s) {
     }
     if (nrow(m1)) out <- rbind(out, merge(m1, mt, by = "term_id")[, term_set := "modules"], use.names = TRUE)
   }
-  ncls <- A[keep_seq == TRUE, .(class_bins = .N), by = .(class = class_name)]
-  ncls <- rbind(ncls, data.table(class = "ALL", class_bins = sum(A$keep_seq)))
+  ## one row per bin (primary) or per bin and secondary class (secondary): a bin is in each class once
+  ncls <- K[, .(class_bins = .N), by = class]
+  ncls <- rbind(ncls, data.table(class = "ALL", class_bins = n_all))
   out <- merge(out, ncls, by = "class", all.x = TRUE)
-  out[, per_class_fit := class == "ALL" | class_bins >= s$min_bins_per_class]
-  out[, site_gate := fifelse(bins_with_sites >= s$gate_min_bins & clusters_with_sites >= s$gate_min_clusters, "pass", "fail")]
-  setcolorder(out, c("term_set", "term_id", "kind", "members", "class", "class_bins", "per_class_fit", "bins_with_sites",
-                     "clusters_with_sites", "sites", "site_gate"))
+  out[, per_class_fit := class == "ALL" | class_bins >= g_class]
+  out[, site_gate := fifelse(bins_with_sites >= g_bins & clusters_with_sites >= g_clusters, "pass", "fail")]
+  out[, stratum := stratum]
+  setcolorder(out, c("stratum", "term_set", "term_id", "kind", "members", "class", "class_bins", "per_class_fit",
+                     "bins_with_sites", "clusters_with_sites", "sites", "site_gate"))
   out[order(term_set, term_id, class)]
 }
 

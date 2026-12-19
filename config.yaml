@@ -43,6 +43,12 @@ exclude_bed: null
 # family in col 8), a UCSC rmsk.txt(.gz) table, or a plain BED4 whose name encodes the class.
 repeatmasker: /path/to/repeatmasker.bb
 censat: /path/to/censat.bb
+# CenSat classification (ported from fengplab/chipseq, commit aab7787). The primary class is the feature name
+# without its parenthetical description and trailing '_<number>' parts, mapped through censat_class_map; the
+# secondary classes are the entries inside the parentheses, after censat_secondary_rules. Set either to '' to
+# skip it (the raw class is then used as the primary class, and the entries as they are written).
+censat_class_map: null           # null = assets/censat_class_map.tsv (CenSat v2.1 X/Y twins)
+censat_secondary_rules: null     # null = assets/censat_secondary_rules.tsv
 genes_bed: null                  # optional BED6 of genes (name in col 4) for nearest-gene labels
 
 # ---- Motif databases -----------------------------------------------------------------------------
@@ -283,6 +289,10 @@ repeats:
   pseudocount: 1
   min_observed: 5                # labels shown in heatmaps need >= this many peaks in some sample
   reads_in_repeats: false        # featureCounts ChIP vs control read fractions per class (slow)
+  secondary_classes: true        # also run the whole enrichment on the CenSat secondary classes, as a third
+                                 #   feature set (censat_secondary). Secondary classes are NOT mutually
+                                 #   exclusive: a peak can be counted under several, so their counts and
+                                 #   percentages do not sum to the totals of the censat feature set
 
 # ---- Quality control (report section "Quality control") -----------------------------------------
 qc:

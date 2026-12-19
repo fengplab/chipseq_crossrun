@@ -7,6 +7,9 @@ Usage: genome_sites.py --families work/bins/fimo/families.tsv --sizes work/annot
           --alias work/annot/chrom_alias.tsv --censat work/annot/censat.class.bed --peaks work/peaks/*.bed5
           [--exclude chrM ...] --out work/scan/genome_sites
 Writes (to temporary names, renamed when everything succeeded):
+  PREFIX.by_censat_secondary.tsv  the same columns by CenSat secondary class (--censat-secondary-sets), plus
+                         no_secondary for records without one. A site is counted under every secondary class of
+                         its record, so the labels are not mutually exclusive and do not sum to the family total.
   PREFIX.by_censat.tsv   family_id, label (CenSat class or outside_censat), class_bp, n_sites, n_sites_in_peaks,
                          n_sites_outside_peaks, total_sites, pct_of_family_sites, pct_in_peaks, sites_per_mb,
                          log2_density_ratio
@@ -38,6 +41,8 @@ ap.add_argument("--families", required=True)
 ap.add_argument("--sizes", required=True)
 ap.add_argument("--alias")
 ap.add_argument("--censat", required=True)
+ap.add_argument("--censat-secondary-sets", default=None,
+                help="work/annot/censat.secondary_sets.tsv: also write PREFIX.by_censat_secondary.tsv")
 ap.add_argument("--peaks", nargs="*", default=[])
 ap.add_argument("--exclude", nargs="*", default=[])
 ap.add_argument("--out", required=True)
@@ -98,7 +103,39 @@ for c, v in cen_raw.items():
         class_bp[lab] += e - s
 if n_overlap:
     die(f"{a.censat}: {n_overlap} records overlap the previous one; the midpoint rule needs non-overlapping classes")
-class_bp["outside_censat"] = genome_bp - sum(class_bp.values())
+censat_bp = sum(class_bp.values())
+class_bp["outside_censat"] = genome_bp - censat_bp
+
+# CenSat secondary classes: the member list of the record holding each site. A site midpoint is in exactly one
+# record, so it is counted once per secondary class of that record -- the labels are not mutually exclusive and
+# n_sites does not sum to the family total. Records with no secondary class are 'no_secondary'.
+sec, sec_bp = {}, defaultdict(int)
+if a.censat_secondary_sets:
+    mem = {}
+    with open(a.censat_secondary_sets) as fh:
+        hdr = fh.readline().rstrip("\n").split("\t")
+        need = ["chrom", "start", "end", "primary_class", "set_id", "n_secondary", "members"]
+        if hdr[:len(need)] != need:
+            die(f"{a.censat_secondary_sets}: expected columns {need}, got {hdr}")
+        for line in fh:
+            f = line.rstrip("\n").split("\t")
+            mem[(f[0], int(f[1]), int(f[2]))] = [] if f[6] == "NA" else f[6].split(",")
+    miss = 0
+    for c, v in cen_raw.items():
+        lst = []
+        for st, en, _lab in sorted(v):
+            m = mem.get((c, st, en))
+            if m is None:
+                miss += 1
+                m = []
+            lst.append(m)
+            for t in (m or ["no_secondary"]):
+                sec_bp[t] += en - st
+        sec[c] = lst
+    if miss:
+        die(f"{a.censat_secondary_sets}: {miss} records of {a.censat} are not in it; both are written by step 01 "
+            f"from the same annotation, so one of them is stale -- delete work/annot/censat.stamp and rerun step 01")
+    sec_bp["outside_censat"] = genome_bp - censat_bp
 
 # peaks of every sample, merged into one sorted, non-overlapping set per chromosome
 pk = defaultdict(list)
@@ -138,6 +175,7 @@ if not fams:
 
 by_cen = defaultdict(lambda: [0, 0])                     # (family, label) -> [sites, in peaks]
 by_chr = defaultdict(lambda: [0, 0])                     # (family, chrom) -> [sites, in peaks]
+by_sec = defaultdict(lambda: [0, 0])                     # (family, secondary class) -> [sites, in peaks]
 info = []
 for fam, path in fams:
     if not os.path.exists(path):
@@ -170,6 +208,10 @@ for fam, path in fams:
             inp = 1 if find(peaks, c, mid) >= 0 else 0
             by_cen[(fam, lab)][0] += 1
             by_cen[(fam, lab)][1] += inp
+            if sec:
+                for t in (["outside_censat"] if i < 0 else (sec[c][i] or ["no_secondary"])):
+                    by_sec[(fam, t)][0] += 1
+                    by_sec[(fam, t)][1] += inp
             by_chr[(fam, c)][0] += 1
             by_chr[(fam, c)][1] += inp
             n_kept += 1
@@ -209,12 +251,14 @@ def rows(tab, keys, size_of):
 
 
 labels = sorted(class_bp, key=lambda k: (k == "outside_censat", k))
+sec_labels = sorted(sec_bp, key=lambda k: (k in ("no_secondary", "outside_censat"), k))
 chroms = list(sizes)
 head = ["n_sites", "n_sites_in_peaks", "n_sites_outside_peaks", "total_sites", "pct_of_family_sites", "pct_in_peaks",
         "sites_per_mb", "log2_density_ratio"]
 for name, key_col, size_col, keys, size_of, tab in (
         ("by_censat", "label", "class_bp", labels, lambda k: class_bp[k], by_cen),
-        ("by_chrom", "chrom", "chrom_length", chroms, lambda k: sizes[k], by_chr)):
+        ("by_chrom", "chrom", "chrom_length", chroms, lambda k: sizes[k], by_chr)) + (
+        (("by_censat_secondary", "label", "class_bp", sec_labels, lambda k: sec_bp[k], by_sec),) if sec else ()):
     with open(f"{a.out}.{name}.tsv.tmp", "w") as fh:
         fh.write("\t".join(["family_id", key_col, size_col] + head) + "\n")
         for r in rows(tab, keys, size_of):
@@ -226,7 +270,7 @@ with open(f"{a.out}.run_info.tsv.tmp", "w") as fh:
         fh.write("\t".join(map(str, r)) + "\n")
     fh.write(f"#genome_bp\t{genome_bp}\n#peak_bp_union\t{peak_bp}\n#peak_files\t{len(a.peaks)}\n"
              f"#excluded_contigs\t{','.join(sorted(excl))}\n")
-for name in ("by_censat", "by_chrom", "run_info"):
+for name in ("by_censat", "by_chrom", "run_info") + (("by_censat_secondary",) if sec else ()):
     os.replace(f"{a.out}.{name}.tsv.tmp", f"{a.out}.{name}.tsv")
 log(f"{len(fams)} families, {sum(total.values()):,} genome-wide sites; {len(a.peaks)} peak files "
     f"({peak_bp / 1e6:.1f} Mb merged); wrote {a.out}.by_censat.tsv, .by_chrom.tsv, .run_info.tsv")

@@ -4,6 +4,8 @@
 Subcommands (all coordinates 0-based half-open, BED convention; bins tile each host nuclear chromosome from 0):
 
   annotate  per bin: repeat class, CenSat array ID, distance to the array edge, repeat fraction, mappability, GC, N fraction
+            and, with --censat-secondary-sets, secondary_set: the id of the secondary-class set of the CenSat
+            record holding the bin midpoint (0 = none), resolved in <out>/w<bin>/secondary_sets.tsv
   sites     per bin and motif family: number of FIMO sites whose midpoint lies in the bin
   module_sites  per bin and selected module: distinct sites of its member families (overlapping sites of different
             families count once; binding_models.modules.distinct_sites)
@@ -110,6 +112,25 @@ def read_bed(path, cols=4):
                        dtype={"chrom": str, "label": str}, comment="#")
 
 
+def read_secondary_sets(path):
+    """work/annot/censat.secondary_sets.tsv -> (DataFrame of records, DataFrame of sets).
+
+    One row per CenSat record (never overlapping, the same intervals as censat.class.bed), so a bin midpoint
+    resolves to exactly one record and therefore to exactly one set of secondary classes. BED coordinates."""
+    need = ["chrom", "start", "end", "primary_class", "set_id", "n_secondary", "members"]
+    if not path:
+        return None, None
+    d = pd.read_csv(path, sep="\t", dtype={"chrom": str, "members": str, "primary_class": str})
+    if list(d.columns[:len(need)]) != need:
+        raise SystemExit(f"{path}: expected columns {need}, got {list(d.columns)}")
+    sets = d[["set_id", "members"]].drop_duplicates().sort_values("set_id")
+    if sets.set_id.duplicated().any():
+        raise SystemExit(f"{path}: one set_id has more than one member list")
+    sets = pd.concat([pd.DataFrame({"set_id": [0], "members": ["NA"]}), sets[sets.set_id > 0]], ignore_index=True)
+    sets["n_secondary"] = [0 if m == "NA" else len(m.split(",")) for m in sets.members]
+    return d, sets
+
+
 def merge_intervals(s, e):
     """Union of intervals (sorted output)."""
     if not len(s):
@@ -143,6 +164,13 @@ def cmd_annotate(a):
     out = os.path.join(a.out, f"w{w}")
     os.makedirs(out, exist_ok=True)
     cen = read_bed(a.censat)
+    sec_rec, sec_sets = read_secondary_sets(a.censat_secondary_sets)
+    if sec_rec is not None:
+        if len(sec_rec) != len(cen):
+            raise SystemExit(f"{a.censat_secondary_sets} has {len(sec_rec)} records but {a.censat} has {len(cen)}; "
+                             "both are written by step 01 from the same annotation, so one of them is stale -- "
+                             "delete work/annot/censat.stamp and rerun step 01")
+        sec_sets.to_csv(os.path.join(out, "secondary_sets.tsv"), sep="\t", index=False)
     rm = read_bed(a.rmsk)
     rm["label"] = rm["label"].str.split("/").str[0]                     # RepeatMasker class (SINE/Alu -> SINE)
     classes = sorted(cen["label"].dropna().unique().tolist()) + \
@@ -175,7 +203,14 @@ def cmd_annotate(a):
         d = os.path.join(out, c)
         # repeat class by bin midpoint: CenSat first, then RepeatMasker
         cls = np.zeros(nb, dtype=np.int16)
+        sec_set = np.zeros(nb, dtype=np.int32)          # 0 = no secondary class (and no CenSat record)
         ce = cen[cen.chrom == c].sort_values("start")
+        if sec_rec is not None:
+            sr = sec_rec[sec_rec.chrom == c].sort_values("start")
+            # the record (not the merged array) holding the midpoint: records of one array can differ
+            j = point_lookup(mid, sr.start.values.astype(np.int64), sr.end.values.astype(np.int64)) if len(sr) \
+                else np.full(nb, -1, dtype=np.int64)
+            sec_set[j >= 0] = sr.set_id.values[j[j >= 0]].astype(np.int32)
         arr_id = np.full(nb, -1, dtype=np.int32)
         edge = np.full(nb, -1, dtype=np.int32)
         if len(ce):
@@ -213,6 +248,8 @@ def cmd_annotate(a):
         repfrac = accumulate(us, ue, np.ones(len(us)), nb, w, L) / bl
         write_col(d, "class", cls, "int16")
         write_col(d, "array_id", arr_id, "int32")
+        if sec_rec is not None:
+            write_col(d, "secondary_set", sec_set, "int32")
         write_col(d, "edge_dist", edge, "int32")
         write_col(d, "repeat_frac", repfrac, "float32")
         # mappability: mean over the bases the track covers (NaN where it covers none)
@@ -437,6 +474,7 @@ def main():
         s.add_argument("--alias", help="two columns: name in the file -> canonical name")
     s = sp.choices["annotate"]
     s.add_argument("--censat"); s.add_argument("--rmsk"); s.add_argument("--mappability")
+    s.add_argument("--censat-secondary-sets")
     s.add_argument("--fasta"); s.add_argument("--fasta-names", help="canonical name -> FASTA name (work/annot/fasta_names.tsv)")
     s = sp.choices["sites"]
     s.add_argument("--fimo", nargs="+", required=True); s.add_argument("--name", default="sites.tsv.gz")

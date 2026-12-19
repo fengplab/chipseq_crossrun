@@ -13,6 +13,15 @@
 ##                      censat_repeatmasker = CenSat classes, RepeatMasker classes outside CenSat, and 'none' 
 ##   pooled_adjusted    all classes in one fit, strata repeat class x GC x mappability (bins compared within class)
 ##   pooled_unadjusted  all classes in one fit, strata GC x mappability only (the before-and-after comparison)
+## CenSat secondary classes (column stratum = primary / secondary), two separate analyses:
+##   binding_models.secondary.covariate  the fits above keep every bin and gain one 0/1 covariate per secondary class
+##                      (term_set secondary_class, kind covariate): the motif terms are then adjusted for the secondary
+##                      composition of the bins. Their coefficients are reported in the same table.
+##   binding_models.secondary.strata     per_secondary_class / pooled_secondary_adjusted: the same fits stratified by
+##                      secondary class instead of primary class, over the bins whose CenSat record has one. Bins
+##                      without a secondary class (and the arrays made only of them) are held out; bins with several
+##                      follow binding_models.secondary.multilabel (hold_out by default). Gates are the separate,
+##                      lower binding_models.secondary.min_bins_per_class and .site_gate.
 ## Held-out arrays (arm in binding_models.validation_arms), <sample>__<arm>.valid.tsv: in each CenSat class with at least
 ##   validation_folds arrays, arrays are split into folds; the per-class model fitted on the other folds predicts the
 ##   held-out arrays, with all terms of a set and with each term left out. delta_mse = MSE without the term - MSE with it
@@ -65,8 +74,31 @@ TS <- list(families = list(ids = fam, X = X))
 if (s$modules) TS$modules <- list(ids = mt$term_id, X = module_matrix(B, A, which(keep), X, mt, s))
 rm(X)
 d <- data.table(y = b$y[keep], class = A$class_name[keep], censat = A$is_censat[keep], cluster = A$cluster[keep],
-                array = A$array_id[keep])
+                array = A$array_id[keep], n_secondary = A$n_secondary[keep])
 d[, stratum := strata_cols(A$gc[keep], A$mappability[keep], s)]
+## secondary classes of the bins that are in the fits: i indexes d (secondary_long returns indices into A)
+ki <- which(keep)
+SL <- secondary_long(A, ki, s)
+if (nrow(SL)) SL[, i := match(i, ki)]
+## 0/1 covariates, one per secondary class with enough bins here. Multi-label bins carry a 1 in each of their
+## classes, so this is the one place where they are used whole (no bin is duplicated).
+SEC_COV <- character()
+if (s$secondary_covariate && nrow(SL)) {
+  SLc <- if (s$secondary_multilabel == "hold_out") secondary_long(A, ki, modifyList(s, list(secondary_multilabel = "duplicate")))
+         else copy(SL)
+  if (s$secondary_multilabel == "hold_out" && nrow(SLc)) SLc[, i := match(i, ki)]
+  big <- SLc[, .N, by = secondary_class][N >= s$secondary_covariate_min_bins]
+  for (lab in big$secondary_class) {
+    v <- make.names(paste0("sec__", lab))
+    while (v %in% c(names(d), SEC_COV)) v <- paste0(v, "_")
+    x <- integer(nrow(d)); x[SLc[secondary_class == lab, i]] <- 1L
+    set(d, j = v, value = x)
+    SEC_COV <- c(SEC_COV, v)
+    names(SEC_COV)[length(SEC_COV)] <- lab
+  }
+  msg(sid, " ", arm, ": secondary-class covariates: ", length(SEC_COV), " of ", nrow(SLc[, .N, by = secondary_class]),
+      " classes have at least ", s$secondary_covariate_min_bins, " bins")
+}
 for (ts in names(TS)) {
   TS[[ts]]$vn <- make.names(paste0(substr(ts, 1, 3), "__", TS[[ts]]$ids), unique = TRUE)
   TS[[ts]]$v2t <- setNames(TS[[ts]]$ids, TS[[ts]]$vn)
@@ -76,51 +108,102 @@ for (ts in names(TS)) {
 rm(M); invisible(gc())
 
 ## one fit of one term set; terms absent from the fit (no variation within strata) are reported as not estimable
-fit_one <- function(dd, fe, model, cls, ts) {
+fit_one <- function(dd, fe, model, cls, ts, stratum = "primary", covs = character()) {
   vn <- TS[[ts]]$vn; v2t <- TS[[ts]]$v2t
   present <- vn[vapply(vn, function(v) any(dd[[v]] != 0), logical(1))]
-  out <- data.table(sample_id = sid, arm = arm, model = model, class = cls, term_set = ts, term_id = v2t[vn], estimate = NA_real_,
+  out <- data.table(sample_id = sid, arm = arm, model = model, stratum = stratum, class = cls, term_set = ts,
+                    kind = "term", term_id = v2t[vn], estimate = NA_real_,
                     se = NA_real_, t = NA_real_, p = NA_real_, n_bins = nrow(dd), n_clusters = uniqueN(dd$cluster),
                     se_type = NA_character_, status = "not estimable in this class: no sites")
+  ## secondary-class covariates: reported as their own rows, never mixed with the motif terms
+  covs <- covs[vapply(covs, function(v) { u <- unique(dd[[v]]); length(u) > 1 }, logical(1))]
+  if (length(covs)) out <- rbind(out, data.table(
+    sample_id = sid, arm = arm, model = model, stratum = stratum, class = cls, term_set = "secondary_class",
+    kind = "covariate", term_id = names(covs), estimate = NA_real_, se = NA_real_, t = NA_real_, p = NA_real_,
+    n_bins = nrow(dd), n_clusters = uniqueN(dd$cluster), se_type = NA_character_,
+    status = "not estimable in this class: no variation"), use.names = TRUE)
   if (!length(present)) return(out)
   ncl <- uniqueN(dd$cluster)
   vc <- if (ncl >= s$min_clusters) ~cluster else "hetero"   # too few clusters for a clustered SE: heteroskedasticity-robust
-  f <- stats::as.formula(paste("y ~", paste(present, collapse = " + "), "|", fe))
+  f <- stats::as.formula(paste("y ~", paste(c(present, covs), collapse = " + "), "|", fe))
   fit <- tryCatch(fixest::feols(f, data = dd, vcov = vc, lean = TRUE, warn = FALSE),
                   error = function(e) { msg("WARNING: ", sid, " ", arm, " ", ts, " ", model, " ", cls, ": ", conditionMessage(e)); NULL })
   if (is.null(fit)) { out[term_id %in% v2t[present], status := "fit failed"]; return(out) }
   ct <- fixest::coeftable(fit)
+  ## fill one group of rows (kind) from the coefficient table, matching variable names to ids
+  fill <- function(kind_, vars, ids) {
+    got <- intersect(rownames(ct), vars)
+    if (!length(got)) return(invisible(NULL))
+    u <- data.table(kind = kind_, term_id = ids[match(got, vars)], e = ct[got, 1], s2 = ct[got, 2],
+                    t2 = ct[got, 3], p2 = ct[got, 4])
+    out[u, on = .(kind, term_id), `:=`(estimate = i.e, se = i.s2, t = i.t2, p = i.p2, status = "estimated")]
+    invisible(got)
+  }
+  if (length(covs)) fill("covariate", unname(covs), names(covs))
   got <- intersect(rownames(ct), present)
-  i <- match(v2t[got], out$term_id)
-  out[i, `:=`(estimate = ct[got, 1], se = ct[got, 2], t = ct[got, 3], p = ct[got, 4],
-              se_type = if (is.character(vc)) paste0("heteroskedasticity-robust (fewer than ", s$min_clusters, " clusters)") else "clustered by array / block",
-              status = "estimated")]
-  out[term_id %in% v2t[setdiff(present, got)], status := "not estimable in this class: collinear with strata or other terms"]
+  i <- which(out$kind == "term" & out$term_id %in% v2t[got])
+  i <- i[match(v2t[got], out$term_id[i])]
+  out[i, `:=`(estimate = ct[got, 1], se = ct[got, 2], t = ct[got, 3], p = ct[got, 4], status = "estimated")]
+  out[status == "estimated",
+      se_type := if (is.character(vc)) paste0("heteroskedasticity-robust (fewer than ", s$min_clusters, " clusters)") else "clustered by array / block"]
+  out[kind == "term" & term_id %in% v2t[setdiff(present, got)],
+      status := "not estimable in this class: collinear with strata or other terms"]
   out
 }
 cls_n <- d[, .N, by = class][N >= s$min_bins_per_class]
 res <- list()
-for (ts in names(TS)) for (cl in cls_n$class) res[[length(res) + 1]] <- fit_one(d[class == cl], "stratum", "per_class", cl, ts)
+for (ts in names(TS)) for (cl in cls_n$class) res[[length(res) + 1]] <- fit_one(d[class == cl], "stratum", "per_class", cl, ts,
+                                                                                covs = SEC_COV)
 small <- d[, .N, by = class][N < s$min_bins_per_class]
 if (nrow(small)) msg(sid, " ", arm, ": classes with fewer than ", s$min_bins_per_class, " bins get no per-class fit: ",
                      paste(sprintf("%s (%d)", small$class, small$N), collapse = ", "))
 d[, cls_stratum := paste(class, stratum)]
 for (ts in names(TS)) {
-  res[[length(res) + 1]] <- fit_one(d, "cls_stratum", "pooled_adjusted", "ALL", ts)
-  res[[length(res) + 1]] <- fit_one(d, "stratum", "pooled_unadjusted", "ALL", ts)
+  res[[length(res) + 1]] <- fit_one(d, "cls_stratum", "pooled_adjusted", "ALL", ts, covs = SEC_COV)
+  res[[length(res) + 1]] <- fit_one(d, "stratum", "pooled_unadjusted", "ALL", ts, covs = SEC_COV)
+}
+
+## ---------------------------------------------------------------- the secondary-class analysis
+## A separate set of fits, stratified by CenSat secondary class instead of primary class, over the bins whose
+## CenSat record has one: every other bin (and so every array made only of such bins) is held out. The secondary
+## classes are not nested inside the primary fits above and are not pooled with them in Levels 2-3.
+sec_n <- data.table(class = character(), N = integer())
+if (s$secondary_strata && nrow(SL)) {
+  d2 <- cbind(d[SL$i], secondary_class = SL$secondary_class)
+  d2[, class := secondary_class]
+  sec_n <- d2[, .N, by = class][N >= s$secondary_min_bins]
+  msg(sid, " ", arm, ": secondary strata: ", format(uniqueN(SL$i), big.mark = ","), " of ",
+      format(sum(d$n_secondary > 0), big.mark = ","), " bins with a secondary class, ", uniqueN(SL$secondary_class),
+      " classes, ", nrow(sec_n), " with at least ", s$secondary_min_bins, " bins")
+  for (ts in names(TS)) {
+    for (cl in sec_n$class) res[[length(res) + 1]] <- fit_one(d2[class == cl], "stratum", "per_secondary_class", cl, ts,
+                                                              stratum = "secondary")
+    d2[, cls_stratum := paste(class, stratum)]
+    res[[length(res) + 1]] <- fit_one(d2, "cls_stratum", "pooled_secondary_adjusted", "ALL", ts, stratum = "secondary")
+  }
+  small2 <- d2[, .N, by = class][N < s$secondary_min_bins]
+  if (nrow(small2)) msg(sid, " ", arm, ": secondary classes with fewer than ", s$secondary_min_bins,
+                        " bins get no fit: ", paste(sprintf("%s (%d)", small2$class, small2$N), collapse = ", "))
+  rm(d2)
+} else if (s$secondary_strata) {
+  msg(sid, " ", arm, ": no bin with a CenSat secondary class: no secondary-class fits")
 }
 ## site gate from step 18's coverage (class ALL for the pooled fits); no coverage row = no sites in the class
-gate <- COV[, .(term_set, term_id, class, site_gate)]
+gate <- if ("stratum" %in% names(COV)) COV[, .(stratum, term_set, term_id, class, site_gate)] else
+  COV[, .(stratum = "primary", term_set, term_id, class, site_gate)]
 add_gate <- function(x) {
-  x <- merge(x, gate, by = c("term_set", "term_id", "class"), all.x = TRUE, sort = FALSE)
-  x[is.na(site_gate), site_gate := "fail"]
+  ## the covariate rows are not model terms: they have no site coverage and are not gated
+  x <- merge(x, gate, by = c("stratum", "term_set", "term_id", "class"), all.x = TRUE, sort = FALSE)
+  x[is.na(site_gate) & kind == "term", site_gate := "fail"]
+  x[kind == "covariate", site_gate := "not applicable"]   # covariates are not terms: no sites, no gate
   x
 }
 coef <- add_gate(rbindlist(res))
-setcolorder(coef, c("sample_id", "arm", "model", "class", "term_set", "term_id"))
-gf <- coef[status == "estimated" & model == "per_class", .(n = .N, fail = sum(site_gate == "fail")), by = term_set]
-for (i in seq_len(nrow(gf))) msg(sprintf("%s %s: %s, %d of %d per-class estimates below the site gate (kept in the fit, left out of Levels 2-3)",
-                                         sid, arm, gf$term_set[i], gf$fail[i], gf$n[i]))
+setcolorder(coef, c("sample_id", "arm", "model", "stratum", "class", "term_set", "kind", "term_id"))
+gf <- coef[status == "estimated" & kind == "term" & model %in% c("per_class", "per_secondary_class"),
+           .(n = .N, fail = sum(site_gate == "fail")), by = .(stratum, term_set)]
+for (i in seq_len(nrow(gf))) msg(sprintf("%s %s: %s %s, %d of %d per-class estimates below the site gate (kept in the fit, left out of Levels 2-3)",
+                                         sid, arm, gf$stratum[i], gf$term_set[i], gf$fail[i], gf$n[i]))
 fwrite(coef, paste0(pref, ".coef.tsv"), sep = "\t")
 
 ## ---------------------------------------------------------------- held-out arrays
@@ -158,7 +241,9 @@ if (arm %in% s$validation_arms) {
                                 delta_mse = mean(delta, na.rm = TRUE), delta_mse_sd = sd(delta, na.rm = TRUE)), by = term])
     }
   }
-  if (nrow(val)) { val[, term := NULL]; val <- add_gate(val); setcolorder(val, c("sample_id", "arm", "class", "term_set", "term_id")) }
+  ## held-out arrays are validated in the primary classes only (the secondary analysis has no validation of its own)
+  if (nrow(val)) { val[, term := NULL]; val[, `:=`(stratum = "primary", kind = "term")]; val <- add_gate(val)
+                   setcolorder(val, c("sample_id", "arm", "stratum", "class", "term_set", "term_id")) }
   msg(sid, " ", arm, ": held-out arrays in ", uniqueN(val$class), " CenSat class(es) with >= ", folds, " arrays")
 }
 fwrite(val, paste0(pref, ".valid.tsv"), sep = "\t")

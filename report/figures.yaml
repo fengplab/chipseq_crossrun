@@ -21,7 +21,7 @@ sections:
   - title: "Quality control: mappability and fragment sizes"
     figures: [fig08a, fig08b, fig08d, fig08e, fig08f]
   - title: "Binding models: motif effects on binding across the genome"
-    figures: [fig09a, fig09b, fig09c, fig09d, fig09e, fig09f, fig09g, fig09h]
+    figures: [fig09a, fig09b, fig09c, fig09d, fig09e, fig09f, fig09g, fig09h, fig09i]
 
 figures:
   fig01a:
@@ -627,3 +627,20 @@ figures:
       - "More than 6 classes: a heatmap with one column per class; colour = shrunk effect; a dot marks a local false sign rate below 0.05."
       - "Rows: module terms (M..) and families without a module (F..) with the largest shrunk effect in any class."
       - "Members of each module: tables/table09p_models_term_coverage.tsv (members). Module x class effects below the site gate are left out."
+
+  fig09i:
+    title: "Motif effects within CenSat secondary classes"
+    meaning: >
+      Figure 9a repeated for the CenSat secondary classes: the same model, stratified by the secondary class of the
+      CenSat record a bin falls in instead of by the primary class. This is a separate analysis, not a split of
+      Figure 9a: only bins whose record carries a secondary class are used, bins carrying several follow
+      binding_models.secondary.multilabel (held out by default), and the classes are gated by the separate, lower
+      binding_models.secondary thresholds. It is pooled and multiple-testing adjusted on its own, so an effect here
+      is not directly comparable with the same motif's effect in Figure 9a. The secondary composition of the bins is
+      also carried into the primary fits as covariates, whose pooled effects are in
+      tables/table09s_models_secondary_class_covariates.tsv.
+    axes:
+      - "Up to 6 secondary classes: one panel per class; x-axis: shrunk effect per unit motif term, with its 95% interval."
+      - "More than 6: a heatmap with one column per secondary class; colour = shrunk effect; a dot marks a local false sign rate below 0.05."
+      - "Rows: motif families with the largest shrunk effect in any secondary class."
+      - "Which primary classes each secondary class sits in: tables/table03i_censat_secondary_by_primary.tsv."

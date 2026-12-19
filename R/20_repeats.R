@@ -2,7 +2,13 @@
 ## Q2: Do peaks fall on known repeats / centromeric satellites more than expected?
 ## Tables:  table03a_repeat_enrichment (long), table03b_log2oe_censat and table03c_log2oe_repeatmasker (wide),
 ##          table03d_censat_by_chromosome, table03e_repeat_enrichment_vs_universe,
-##          table03f_reads_in_repeats (if step 07 ran)
+##          table03f_reads_in_repeats (if step 07 ran),
+##          table03g_censat_secondary_classification and table03h_log2oe_censat_secondary,
+##          table03i_censat_secondary_by_primary, table03j_censat_secondary_by_chromosome (repeats.secondary_classes)
+## The censat_secondary feature set labels each CenSat record with every secondary class in its name, so its labels
+## are NOT mutually exclusive: a peak is counted under each secondary class of the record it overlaps, counts do not
+## sum to the peak total, and there is no composition figure for them (a stacked composition of overlapping labels
+## would be read as shares of a whole). Its enrichment is computed against the same null as the primary classes.
 ## Figures: fig03a_log2oe_<featureset>_heatmap, fig03b_censat_composition, fig03c_censat_by_chromosome,
 ##          fig03d_reads_in_repeats_heatmap
 source(file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))), "utils.R"))
@@ -50,7 +56,8 @@ for (fs in unique(t3$feature_set)) {
   dd <- d[label %in% cand][, `:=`(p_any = pmin(p_enrich, p_deplete), is_sig = q_enrich < 0.05 | q_deplete < 0.05)]
   keep <- select_heatmap_rows(dd, "label", "sample_id", "p_any", "is_sig", 5)
   w <- dcast(d[label %in% c(keep, "ANY")], label ~ sample_id, value.var = "log2_oe")
-  wt(w, cfg, c(censat = "table03b_log2oe_censat", repeatmasker = "table03c_log2oe_repeatmasker")[[fs]])
+  wt(w, cfg, c(censat = "table03b_log2oe_censat", repeatmasker = "table03c_log2oe_repeatmasker",
+               censat_secondary = "table03h_log2oe_censat_secondary")[[fs]])
   m <- as.matrix(w[label != "ANY", -1]); rownames(m) <- w[label != "ANY", label]
   if (nrow(m) < 1 || ncol(m) < 1) next
   raw_rows <- rownames(m)
@@ -60,7 +67,8 @@ for (fs in unique(t3$feature_set)) {
   star <- as.matrix(qs[match(rownames(m), qs$label), -1])[, colnames(m), drop = FALSE]
   star <- ifelse(!is.na(star) & star < 0.05, "*", "")
   rownames(m) <- pretty_label(fs, raw_rows); rownames(star) <- rownames(m)
-  fs_name <- if (fs == "censat") "Centromeric/satellite (CenSat) classes" else "RepeatMasker classes"
+  fs_name <- switch(fs, censat = "Centromeric/satellite (CenSat) classes",
+                    censat_secondary = "CenSat secondary classes (not mutually exclusive)", "RepeatMasker classes")
   ## Size the page from the text so nothing is clipped. pheatmap centres the title on the heatmap body and reserves
   ## one line for it, so the title stays on one line and the body is made at least as wide as the title; the rotated
   ## column labels (without the _REP suffix) and the row labels get the room they need.
@@ -68,7 +76,8 @@ for (fs in unique(t3$feature_set)) {
   ## legend text: level names of categorical columns; numeric columns show a few breaks (allow 6 characters)
   ann_txt <- if (is.null(ann_c)) character() else unlist(lapply(ann_c, function(v) if (is.numeric(v)) "000000" else levels(factor(v))))
   ann_w <- if (is.null(ann_c) || !ncol(ann_c)) 0 else max(text_in(names(ann_c), 8), text_in(ann_txt, 8)) + 0.45
-  ttl <- sprintf("%s: peak enrichment, log2(observed / expected); * q < 0.05", if (fs == "censat") "CenSat classes" else "RepeatMasker classes")
+  ttl <- sprintf("%s: peak enrichment, log2(observed / expected); * q < 0.05",
+                 switch(fs, censat = "CenSat classes", censat_secondary = "CenSat secondary classes", "RepeatMasker classes"))
   side_w <- text_in(rownames(m), 8) + ann_w + 1.6 + (if (nrow(m) > 2) 0.7 else 0)   # row labels + legends + colour key + margins (+ row tree)
   fig_w <- max(9, side_w + max(0.3 * ncol(m), text_in(ttl, 8 * 1.3) + 0.2))
   ## fixed cell sizes: pheatmap otherwise stretches the body over the page and the rotated labels run off the bottom
@@ -200,5 +209,38 @@ if (!is.null(rr) && nrow(rr)) {
                   cfg, paste0("fig03d_reads_in_", fs, "_heatmap"), width = max(9, 4 + 0.3 * ncol(m)), height = max(5, 3 + 0.22 * nrow(m)))
     fig_note(cfg, paste0("fig03d_reads_in_", fs, "_heatmap"), sprintf("%d classes x %d samples%s.", nrow(m), ncol(m),
              if (has_na) "; grey = no reads in the class or no control library (rows and columns are not clustered when cells are missing)" else ""))
+  }
+}
+
+## ---------------------------------------------------------------------------------------------
+## CenSat secondary classes: the classification itself, and where their peaks are
+## ---------------------------------------------------------------------------------------------
+sec_long <- file.path(cfg$work, "annot", "censat_classification", "censat.censat_secondary.tsv")
+if (file.exists(sec_long)) {
+  SC <- rd(sec_long)
+  ## table03g: one row per CenSat record and secondary class, as parsed from the feature name (step 01)
+  wt(SC, cfg, "table03g_censat_secondary_classification")
+  ## table03i: how the secondary classes sit inside the primary ones. A secondary class under several primary
+  ## classes is one row per pair (e.g. GSATII under gsat and censat), so records_total repeats across its rows.
+  bp <- SC[secondary_class != "NA", .(records = .N, bp = sum(end - start)), by = .(secondary_class, primary_class)]
+  bp[, `:=`(records_total = sum(records), bp_total = sum(bp), n_primary = uniqueN(primary_class)), by = secondary_class]
+  bp[, pct_of_class_bp := 100 * bp / bp_total]
+  setorder(bp, -bp_total, secondary_class, -bp)
+  wt(bp[, .(secondary_class, primary_class, records, bp, records_total, bp_total, n_primary, pct_of_class_bp)],
+     cfg, "table03i_censat_secondary_by_primary")
+  msg(sprintf("CenSat secondary classes: %d distinct over %d records (%d records have none); %d classes appear under more than one primary class",
+              uniqueN(bp$secondary_class), uniqueN(SC[secondary_class != "NA", paste(chrom, start)]),
+              uniqueN(SC[secondary_class == "NA", paste(chrom, start)]), uniqueN(bp[n_primary > 1, secondary_class])))
+  ## table03j: peaks per chromosome and secondary class, totalled over samples (the fig03c analogue; no figure,
+  ## because overlapping labels cannot be read as shares of a chromosome)
+  pls <- rbindlist(lapply(list.files(file.path(cfg$work, "repeats"), "\\.censat_secondary\\.peak_labels\\.tsv$", full.names = TRUE),
+                          function(f) { d <- fread(f, header = FALSE, col.names = c("peak_id", "chrom", "label"))
+                                        if (nrow(d)) d[, sample_id := sub("\\|.*$", "", peak_id)]; d }), fill = TRUE)
+  if (nrow(pls)) {
+    b2 <- pls[, .(n_peaks = .N, n_samples = uniqueN(sample_id)), by = .(chrom, label)]
+    b2[, pct_of_class_peaks := 100 * n_peaks / sum(n_peaks), by = label]
+    setorder(b2, label, -n_peaks)
+    wt(b2[, .(chrom, secondary_class = label, n_peaks, n_samples, pct_of_class_peaks)], cfg,
+       "table03j_censat_secondary_by_chromosome")
   }
 }

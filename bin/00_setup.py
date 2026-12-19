@@ -210,6 +210,16 @@ def remove_renamed_outputs(outdir):
     return gone
 
 
+def _asset(cfg, key, default_name):
+    """A rule/map file from the config, or the copy bundled in assets/. '' (or null) turns it off."""
+    v = cfg.get(key, None)
+    if v is None:
+        return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", default_name)
+    if v == "" or v is False:
+        return ""
+    return os.path.abspath(v)
+
+
 def main():
     if len(sys.argv) != 2:
         die("usage: 00_setup.py config.yaml")
@@ -448,6 +458,16 @@ def main():
     for key in ("tf_class_table", "tf_gene_sets"):
         if cfg.get(key) and not os.path.isfile(cfg[key]):
             die(f"{key} not found: {cfg[key]}")
+    for key, default_name in (("censat_class_map", "censat_class_map.tsv"),
+                              ("censat_secondary_rules", "censat_secondary_rules.tsv")):
+        f = _asset(cfg, key, default_name)
+        if f and not os.path.isfile(f):
+            die(f"{key} not found: {f} (set it to '' to classify without it)")
+    rep_cfg = cfg.get("repeats") or {}
+    if not isinstance(rep_cfg.get("secondary_classes", True), bool):
+        die("repeats.secondary_classes must be true or false")
+    if rep_cfg.get("secondary_classes", True) and not cfg.get("censat"):
+        warn("repeats.secondary_classes is on but no censat annotation is configured: no secondary classes")
     if not cfg.get("tf_class_table") and not cfg.get("tf_gene_sets"):
         warn("neither tf_class_table nor tf_gene_sets is set: no TF term enrichment (step 11, table04e)")
     dpc = cfg.get("dna_physics") or {}
@@ -580,6 +600,9 @@ def main():
         "EXCLUDE_BED": os.path.abspath(cfg["exclude_bed"]) if cfg.get("exclude_bed") else "",
         "REPEATMASKER": os.path.abspath(cfg["repeatmasker"]) if cfg.get("repeatmasker") else "",
         "CENSAT": os.path.abspath(cfg["censat"]) if cfg.get("censat") else "",
+        "CENSAT_CLASS_MAP": _asset(cfg, "censat_class_map", "censat_class_map.tsv"),
+        "CENSAT_SECONDARY_RULES": _asset(cfg, "censat_secondary_rules", "censat_secondary_rules.tsv"),
+        "CENSAT_SECONDARY": "1" if rep.get("secondary_classes", True) and cfg.get("censat") else "0",
         "GENES_BED": os.path.abspath(cfg["genes_bed"]) if cfg.get("genes_bed") else "",
         "KNOWN_DBS": " ".join(os.path.abspath(d) for d in dbs),
         "REPEAT_CONSENSUS_FASTA": os.path.abspath(cfg["repeat_consensus_fasta"]) if cfg.get("repeat_consensus_fasta") else "",

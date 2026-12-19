@@ -138,9 +138,15 @@ pretty_censat <- function(x) {
 
 pretty_repeat <- function(x) ifelse(x == "ANY", "Any RepeatMasker repeat", x)
 
+## CenSat secondary classes are the labels inside a feature name (HSat2A1, S3C1H1L, GSATII, ...): they have no
+## fixed vocabulary to pretty-print, so they are shown as written, with ANY and no_secondary spelled out.
+pretty_secondary <- function(x) ifelse(x == "ANY", "Any CenSat record with a secondary class",
+                                ifelse(x == "no_secondary", "CenSat record without a secondary class", x))
+
 pretty_label <- function(feature_set, label) {
   feature_set <- rep_len(feature_set, length(label))
-  ifelse(feature_set == "censat", pretty_censat(label), pretty_repeat(label))
+  ifelse(feature_set == "censat", pretty_censat(label),
+         ifelse(feature_set == "censat_secondary", pretty_secondary(label), pretty_repeat(label)))
 }
 
 HOMER_NAMES <- c(`promoter-TSS` = "promoter/TSS", TTS = "transcription termination site (TTS)",
