@@ -239,10 +239,14 @@ def main():
     import yaml
     with open(a.config) as fh:
         cfg = yaml.safe_load(fh) or {}
-    out = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(a.config)), cfg.get("outdir", "crossrun_out"))
-                           if not os.path.isabs(cfg.get("outdir", "crossrun_out")) else cfg["outdir"])
+    ## exactly as bin/00_setup.py resolves it: a relative outdir is relative to the current directory, not to the
+    ## config file, so this must be run from the same directory as run_all.sh was
+    out = os.path.realpath(os.path.abspath(cfg.get("outdir", "crossrun_out")))
     if not os.path.isdir(out):
-        raise SystemExit(f"[clean] outdir does not exist: {out}")
+        raise SystemExit(f"[clean] outdir does not exist: {out}\n"
+                         f"        outdir is '{cfg.get('outdir', 'crossrun_out')}' in {a.config}, and a relative one "
+                         f"resolves against the current directory ({os.getcwd()}),\n"
+                         f"        as it does for run_all.sh: run this from the directory you launch the pipeline from.")
     ## never a code checkout, the home directory or a filesystem root: a wrong outdir must fail, not wipe
     if out == os.path.realpath(ROOT) or os.path.exists(os.path.join(out, "run_all.sh")) or os.path.isdir(os.path.join(out, ".git")):
         raise SystemExit(f"[clean] outdir looks like a code checkout ({out}): refusing")

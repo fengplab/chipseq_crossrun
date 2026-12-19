@@ -57,6 +57,17 @@ ok "--logs removes the step logs" "[[ ! -e '$O/out/logs/step17.log' ]]"
 ok "the report goes with step 23" "[[ ! -e '$O/out/report/crossrun_report.html' ]]"
 ok "figure_notes goes with step 23" "[[ ! -e '$O/out/figures/figure_notes.tsv' ]]"
 
+# a relative outdir resolves against the current directory, as bin/00_setup.py and run_all.sh do, not against
+# the config file (which would look for <project>/config/<outdir> when the config lives in config/)
+mkdir -p "$O/proj/config" "$O/proj/rel_out/tables"
+printf 'outdir: rel_out\n' > "$O/proj/config/run.yaml"
+echo t > "$O/proj/rel_out/tables/table03b_log2oe_censat.tsv"
+( cd "$O/proj" && python3 "$C" config/run.yaml --steps 10 > "$O/rel.log" )
+ok "a relative outdir resolves against the current directory" "grep -q 'outdir: $O/proj/rel_out' '$O/rel.log'"
+ok "and its tables are found" "grep -q 'tables/table03b_log2oe_censat.tsv' '$O/rel.log'"
+( cd "$O" && ! python3 "$C" proj/config/run.yaml --steps 10 > "$O/rel2.log" 2>&1 )
+ok "run from elsewhere it says which directory it resolved against" "grep -q 'resolves against the current directory' '$O/rel2.log'"
+
 # guards
 printf 'outdir: %s\n' "$ROOT" > "$O/repo.yaml"
 ok "refuses an outdir that is a code checkout" "! python3 '$C' '$O/repo.yaml' --all > '$O/g1.log' 2>&1 && grep -q 'code checkout' '$O/g1.log'"
