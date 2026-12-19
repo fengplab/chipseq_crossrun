@@ -44,6 +44,9 @@ table	column	description
 *	term_set	Motif terms of the binding models: families = one term per motif family; modules = one term per module (sum of its primary member families' terms, or distinct sites for binding_models.modules.distinct_sites) plus each model family without a module.
 *	term_id	Model term: a family (F001, ...) or a module (M01, ...); in the modules set a family without a module keeps its family id.
 *	site_gate	pass / fail: the term has sites in at least binding_models.site_gate.min_bins bins spread over at least min_clusters arrays / blocks in this class (tables/table09p_models_term_coverage.tsv). Failing terms stay in the Level 1 fits and are left out of Levels 2-3.
+*	stratum	Which CenSat analysis the row belongs to: primary (the CenSat primary classes) or secondary (the separate analysis stratified by secondary class). The two are fitted, pooled and multiple-testing adjusted separately.
+*	site_gate	Whether this term x class has enough site coverage to be carried into Levels 2-3 (pass / fail; see table09p). 'not applicable' marks a row that is not a model term, such as a secondary-class covariate.
+*	kind	What the row estimates: term = a motif term of the model (family or module), covariate = a CenSat secondary class carried as a covariate of the primary fits.
 table01a_peak_summary	_table_	One row per sample: number of peaks, genome coverage, and summary statistics of peak width and fold enrichment (peak overview, Figures 1a, 1c, 1d).
 table01a_peak_summary	n_peaks	Number of peaks on genome chromosomes after renaming.
 table01a_peak_summary	bp_covered	Total base pairs covered by the sample's peaks (sum of peak widths).
@@ -764,3 +767,33 @@ xstreme_sea	pvalue	SEA p-value.
 xstreme_sea	log_pvalue	Natural log of the SEA p-value.
 xstreme_sea	evalue	SEA E-value (p-value x number of motifs tested).
 xstreme_sea	qvalue	SEA q-value.
+table03g_censat_secondary_classification	_table_	Every CenSat record and each secondary class parsed from its feature name (step 01), with the parsing artifacts found. One row per record and secondary class; records without one have secondary_class NA. Written by bin/censat_classes.py, a port of the classification in fengplab/chipseq (commit aab7787).
+table03g_censat_secondary_classification	chrom	Chromosome of the CenSat record.
+table03g_censat_secondary_classification	start	Start of the record (BED, 0-based, half-open).
+table03g_censat_secondary_classification	end	End of the record (BED, 0-based, half-open; exclusive).
+table03g_censat_secondary_classification	name	The CenSat feature name the classes were parsed from.
+table03g_censat_secondary_classification	raw_class	The class token of the name, before censat_class_map (e.g. hor_X).
+table03g_censat_secondary_classification	primary_class	The primary class after censat_class_map: the label used by the censat feature set and by the bin table.
+table03g_censat_secondary_classification	secondary_class	One secondary class of this record after censat_secondary_rules, or NA when the name carries none.
+table03g_censat_secondary_classification	n_secondary	How many secondary classes this record has in total.
+table03g_censat_secondary_classification	artifacts	Parsing artifacts found in this name (comma-separated), or NA: unclosed_parenthesis, nested_parentheses, empty_entry, repeated_entry, fragment_without_base, numeric_only_entry, unusual_characters.
+table03g_censat_secondary_classification	description	The raw parenthetical text of the name, before the rules.
+table03h_log2oe_censat_secondary	_table_	log2(observed / expected) peaks per CenSat secondary class (rows) and sample (columns), from the same shuffled null as the primary classes. Secondary classes are NOT mutually exclusive: a peak overlapping a record with several is counted under each, so these rows do not partition the peaks and do not sum to the totals of table03b. There is no ANY row: use the censat feature set for 'any CenSat record'.
+table03h_log2oe_censat_secondary	label	CenSat secondary class.
+table03i_censat_secondary_by_primary	_table_	How each CenSat secondary class is distributed over the primary classes, by records and base pairs. One row per secondary class and primary class, so a class occurring under several primary classes has several rows and its totals repeat across them.
+table03i_censat_secondary_by_primary	secondary_class	CenSat secondary class.
+table03i_censat_secondary_by_primary	primary_class	Primary class of the records counted in this row.
+table03i_censat_secondary_by_primary	records	CenSat records with this secondary class in this primary class.
+table03i_censat_secondary_by_primary	bp	Base pairs covered by those records.
+table03i_censat_secondary_by_primary	records_total	Records with this secondary class in any primary class.
+table03i_censat_secondary_by_primary	bp_total	Base pairs covered by this secondary class in any primary class.
+table03i_censat_secondary_by_primary	n_primary	Number of primary classes this secondary class appears in (more than 1 means the label is not specific to one primary class).
+table03i_censat_secondary_by_primary	pct_of_class_bp	bp as a percentage of bp_total.
+table03j_censat_secondary_by_chromosome	_table_	Peaks in each CenSat secondary class on each chromosome, summed over all samples. Labels are not mutually exclusive (see table03h), so a peak can appear under several secondary classes.
+table03j_censat_secondary_by_chromosome	secondary_class	CenSat secondary class.
+table03j_censat_secondary_by_chromosome	n_peaks	Peaks in this secondary class on this chromosome, summed over all samples.
+table03j_censat_secondary_by_chromosome	n_samples	Number of samples with at least one such peak.
+table03j_censat_secondary_by_chromosome	pct_of_class_peaks	n_peaks as a percentage of all peaks of this secondary class, over all chromosomes.
+table09s_models_secondary_class_covariates	_table_	Pooled effect of each CenSat secondary class as a covariate of the per-class binding models (binding_models.secondary.covariate): the shift in log2 IP/input of bins in that secondary class, within the primary class and GC x mappability stratum, with the motif terms held constant. These are covariates of the primary analysis, not motif terms: they carry no site coverage and no site gate, and they are pooled and adjusted as their own term set (secondary_class). The motif effects stratified by secondary class are the separate analysis in table09f (stratum = secondary).
+table09s_models_secondary_class_covariates	kind	covariate (as opposed to a motif term of the model).
+table09s_models_secondary_class_covariates	term_id	CenSat secondary class.

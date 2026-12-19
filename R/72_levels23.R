@@ -9,8 +9,11 @@
 ## Level 3: ashr shrinkage of the overall effects (per read version x model x term set) and of each condition term's
 ##   effects; ranked by the shrunk effect. No significance threshold is applied in the tables.
 ## Estimates whose term x class fails the site gate (step 18, binding_models.site_gate) are left out of Levels 2-3.
-## Families and module terms are pooled, adjusted and shrunk separately (term_set).
-## Outputs: tables/table09*_models_*.tsv and figures fig09a-fig09e, fig09h (see report/figures.yaml).
+## Families and module terms are pooled, adjusted and shrunk separately (term_set), and so are the primary and the
+## secondary CenSat analysis (column stratum): their classes are different strata over partly the same bins, so one
+## multiple-testing family across both would be neither independent nor interpretable. The secondary-class
+## covariates of the primary fits (term_set secondary_class, kind covariate) are pooled as their own term set.
+## Outputs: tables/table09*_models_*.tsv and figures fig09a-fig09e, fig09h, fig09i (see report/figures.yaml).
 here <- dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE)))
 source(file.path(here, "utils.R")); source(file.path(here, "bin_io.R")); source(file.path(here, "models_lib.R"))
 cfg <- args_config(); s <- bm_settings(cfg)
@@ -29,12 +32,18 @@ if (length(miss)) msg("WARNING: no Level 1 results for ", paste(miss, collapse =
 co <- co[sample_id %in% dm$sample_id]
 wt(co, cfg, "table09d_models_level1_coefficients"); wt(info, cfg, "table09e_models_level1_info")
 
+## Level 1 files from before the CenSat secondary classes: one stratum, motif terms only
+if (!"stratum" %in% names(co)) co[, stratum := "primary"]
+if (!"kind" %in% names(co)) co[, kind := "term"]
+
 ## ---------------------------------------------------------------- Level 2
 if (!"site_gate" %in% names(co)) stop("Level 1 results without site_gate / term_set columns (made before step 18 wrote ",
                                        "term coverage): rerun steps 18-19")
-gated <- co[status == "estimated" & site_gate != "pass", .N, by = .(arm, term_set)]
-for (i in seq_len(nrow(gated))) msg(sprintf("%s reads, %s: %d per-sample estimates below the site gate left out", gated$arm[i], gated$term_set[i], gated$N[i]))
-D <- co[status == "estimated" & site_gate == "pass" & is.finite(estimate) & is.finite(se) & se > 0]
+gated <- co[status == "estimated" & kind == "term" & site_gate != "pass", .N, by = .(stratum, arm, term_set)]
+for (i in seq_len(nrow(gated))) msg(sprintf("%s reads, %s %s: %d per-sample estimates below the site gate left out",
+                                            gated$arm[i], gated$stratum[i], gated$term_set[i], gated$N[i]))
+## secondary-class covariates have no site coverage of their own, so no gate applies to them
+D <- co[status == "estimated" & (site_gate == "pass" | kind == "covariate") & is.finite(estimate) & is.finite(se) & se > 0]
 D <- merge(D, dm, by = "sample_id")
 fit_group <- function(g) {
   k <- nrow(g); base <- list(k = k)
@@ -66,13 +75,13 @@ fit_group <- function(g) {
   }
   list(o = o, t = tt)
 }
-keys <- c("arm", "model", "class", "term_set", "term_id")
+keys <- c("stratum", "arm", "model", "class", "term_set", "kind", "term_id")
 G <- split(D, by = keys, keep.by = TRUE)
 res <- lapply(G, fit_group)
 OV <- rbindlist(lapply(seq_along(G), function(i) cbind(G[[i]][1, ..keys], res[[i]]$o)))
 TE <- rbindlist(lapply(seq_along(G), function(i) if (nrow(res[[i]]$t)) cbind(G[[i]][1, ..keys], res[[i]]$t) else NULL), fill = TRUE)
-OV[, q := bh(p), by = .(arm, model, term_set)]
-if (nrow(TE)) TE[, q := bh(p), by = .(arm, model, term_set, term)]
+OV[, q := bh(p), by = .(stratum, arm, model, term_set)]
+if (nrow(TE)) TE[, q := bh(p), by = .(stratum, arm, model, term_set, term)]
 
 ## ---------------------------------------------------------------- Level 3 (ashr)
 shrink <- function(x) {
@@ -84,16 +93,16 @@ shrink <- function(x) {
   }
   x
 }
-OV <- rbindlist(lapply(split(OV, by = c("arm", "model", "term_set")), shrink))
-OV[, rank := frank(-shrunk, na.last = "keep", ties.method = "min"), by = .(arm, model, term_set)]
-if (nrow(TE)) TE <- rbindlist(lapply(split(TE, by = c("arm", "model", "term_set", "term")), shrink))
-setorder(OV, term_set, arm, model, rank, na.last = TRUE)
+OV <- rbindlist(lapply(split(OV, by = c("stratum", "arm", "model", "term_set")), shrink))
+OV[, rank := frank(-shrunk, na.last = "keep", ties.method = "min"), by = .(stratum, arm, model, term_set)]
+if (nrow(TE)) TE <- rbindlist(lapply(split(TE, by = c("stratum", "arm", "model", "term_set", "term")), shrink))
+setorder(OV, stratum, term_set, arm, model, rank, na.last = TRUE)
 num4 <- function(x) { for (c in names(x)) if (is.double(x[[c]])) set(x, j = c, value = signif(x[[c]], 4)); x }
 wt(num4(copy(OV)), cfg, "table09f_models_motif_effects")
 if (nrow(TE)) wt(num4(copy(TE)), cfg, "table09g_models_condition_effects")
 
 ## before and after: pooled effect ignoring repeat class vs within repeat class
-BA <- dcast(OV[model %in% c("pooled_unadjusted", "pooled_adjusted")], arm + term_set + term_id ~ model,
+BA <- dcast(OV[kind == "term" & model %in% c("pooled_unadjusted", "pooled_adjusted")], arm + term_set + term_id ~ model,
             value.var = c("estimate", "se", "shrunk", "shrunk_sd", "lfsr"))
 if (nrow(BA)) {
   BA[, `:=`(difference = estimate_pooled_unadjusted - estimate_pooled_adjusted,
@@ -103,7 +112,7 @@ if (nrow(BA)) {
 }
 ## read versions: all reads vs unique reads, per class and family
 if (all(c("all", "uniq") %in% OV$arm)) {
-  AG <- dcast(OV[model == "per_class"], class + term_set + term_id ~ arm, value.var = c("estimate", "se", "shrunk"))
+  AG <- dcast(OV[kind == "term" & model == "per_class"], class + term_set + term_id ~ arm, value.var = c("estimate", "se", "shrunk"))
   AG[, same_sign := sign(estimate_all) == sign(estimate_uniq)]
   wt(num4(copy(AG)), cfg, "table09k_models_read_version_agreement")
 }
@@ -165,6 +174,12 @@ if (nrow(pc)) effects_plot(pc, "Motif", "fig09a_motif_effects", "families")
 clear_figures(cfg, "^fig09h_")
 pm <- OV[term_set == "modules" & arm == A1 & model == "per_class" & is.finite(shrunk)]
 if (nrow(pm)) effects_plot(pm, "Module", "fig09h_module_effects", "module terms (modules, and families without a module)")
+## the secondary-class analysis: the same plot with CenSat secondary classes as the strata
+clear_figures(cfg, "^fig09i_")
+ps <- OV[stratum == "secondary" & term_set == "families" & arm == A1 & model == "per_secondary_class" & is.finite(shrunk)]
+if (nrow(ps)) effects_plot(ps, "Motif", "fig09i_motif_effects_secondary_classes", "families, within CenSat secondary classes")
+if (nrow(sc <- OV[kind == "covariate" & arm == A1 & model == "per_class" & is.finite(estimate)]))
+  wt(num4(copy(sc)), cfg, "table09s_models_secondary_class_covariates")
 if (exists("BA") && nrow(BA[term_set == "families" & arm == A1])) {
   bd <- BA[term_set == "families" & arm == A1 & is.finite(shrunk_pooled_unadjusted)]
   bd <- bd[order(-abs(shrunk_pooled_unadjusted))][seq_len(min(30, .N))]

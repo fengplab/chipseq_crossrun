@@ -47,7 +47,7 @@ were written for one Slurm cluster. Before using them on yours, check that their
 **`config.yaml`** sets the genome, annotations, motif databases and parameters. Every setting is commented. The main things to set:
 
 - **Genome:** `genome_fasta` (indexed) and `chrom_sizes` (`<outdir>/genome/*.sizes` from any run).
-- **Annotations:** `repeatmasker` and `censat`. Use the pipeline's `genome/annotation/*.bb`, or any BED, UCSC `rmsk.txt`, or RepeatMasker `.out`.
+- **Annotations:** `repeatmasker` and `censat`. Use the pipeline's `genome/annotation/*.bb`, or any BED, UCSC `rmsk.txt`, or RepeatMasker `.out`. For CenSat, the feature names have to carry the usual `class_n_n(description)` form, because both the primary and the secondary classes are parsed from them (see "CenSat secondary classes"); `censat_class_map` and `censat_secondary_rules` point at the rule files, by default the copies in `assets/`.
 - **Null-model regions:** `include_bed` and/or `exclude_bed`. The pipeline's `*.include_regions.bed` is ideal, because it encodes the blacklist you actually filtered on.
 - **`known_motif_dbs`:** for example, JASPAR 2024 CORE vertebrates plus HOCOMOCO v12, both in MEME format. The same files are applied to every sample. This deliberately replaces the per-run `SIM_MOTIF` columns, which are empty wherever `--xstreme_motif_db` was not set.
 
@@ -254,6 +254,29 @@ Rscript R/plot_chrom_coverage.R --chrom chr9 --crossrun crossrun_out_human_broad
 - `table03f_reads_in_repeats`: optional.
 - Figures: `fig03a` O/E heatmaps, `fig03b` CenSat composition, `fig03c` CenSat by chromosome, `fig03d` read-level heatmaps.
 
+**CenSat secondary classes** (`repeats.secondary_classes`, default on). The CenSat feature name carries a primary
+class and, in its parentheses, one or more secondary classes: `hsat2_1_1(A1,B)` is primary `hsat2` with secondary
+`HSat2A1` and `HSat2B`, `hor_1_1(S1C1H1L)` is primary `hor` with the active HOR array `S1C1H1L`. Step 01 parses both
+with `bin/censat_classes.py` and the rule files in `assets/`, which are copies of `fengplab/chipseq` (commit
+`aab7787`), so the two pipelines classify the same annotation identically: the primary class is the name without its
+parenthetical and trailing `_<number>` parts, mapped through `censat_class_map.tsv` (the CenSat v2.1 X/Y arrays
+`hsat1B_Y`, `hsat3_Y`, `hor_X`, `hor_Y`, `bsat_Y`, `censat_Y` and `ct_Y` stay separate, the other X/Y twins merge
+into their main class), and the secondary classes come from the parenthetical after `censat_secondary_rules.tsv`
+(splitting on `,` and `;`, joining HOR suffix fragments, merging case and order duplicates, prefixing short labels
+with their primary class, and dropping `Unknown`). A CenSat annotation whose names carry no parenthetical stops the
+step; set `repeats.secondary_classes: false` to use primary classes only. The classification summary and its long
+table are written to `work/annot/censat_classification/` and published as `table03g_censat_secondary_classification`;
+read the "possible parsing artifacts" section of the summary after changing the annotation.
+
+The secondary classes are then a third feature set, `censat_secondary`, running through the same enrichment as the
+primary classes (`table03h_log2oe_censat_secondary`, `fig03a_log2oe_censat_secondary_heatmap`,
+`table03i_censat_secondary_by_primary`, `table03j_censat_secondary_by_chromosome`), and through the motif site
+labels and `genome_sites.by_censat_secondary.tsv` of step 05. **Their labels are not mutually exclusive:** a record
+can carry several, so a peak or motif site is counted under each of them, counts do not sum to the peak total, and
+there is no composition figure for them — a stacked composition of overlapping labels would read as shares of a
+whole. The feature set has no `ANY` row either; `ANY` of the `censat` feature set, over the identical intervals, is
+the one to read. Peaks in a record with no secondary class are simply absent from this feature set.
+
 **Q3. Similarity to known DNA-binding-protein motifs**
 
 - `table04_known_motif_ranking`: per known motif, the number of samples where SEA finds it enriched (with median enrichment ratio), the number of samples with a Tomtom-matching de novo motif, the best E-value, and the matched families.
@@ -342,6 +365,27 @@ Step numbers changed in December 2026 (see "Numbering" above): the report is alw
 - Bin filter: N fraction ≤ `max_n_frac`, finite GC and mappability, not in `work/annot/exclude.bed` (blacklist), inside `include.bed` if given (bin midpoint), and input per million fragments ≥ the `input_min_quantile` quantile of non-zero input. Counts at every filter are in `table09e_models_level1_info`.
 - Strata: GC in `gc_bins` quantile bins × mappability cut at `mappability_breaks`. Clusters for standard errors: satellite arrays, and `nonarray_block` bp blocks elsewhere; a fit with fewer than `min_clusters` clusters gets heteroskedasticity-robust standard errors instead.
 - `seed` (default 7) fixes the validation folds and the similarity subsample and permutations.
+- `secondary`: the CenSat secondary classes in the models, as **two separate analyses** (column `stratum`).
+  `covariate` (default true) adds one 0/1 covariate per secondary class to the per-class and pooled fits, so the
+  motif terms are adjusted for the secondary composition of the bins and the secondary classes' own level shifts are
+  reported (`table09s_models_secondary_class_covariates`, `term_set: secondary_class`, `kind: covariate`); no bin is
+  duplicated, and `covariate_min_bins` (default 200) drops classes with too few bins. Inside one primary class whose
+  bins are all covered by the same two secondary classes the two indicators are collinear, so one is dropped and the
+  other is their contrast; the pooled fits are where to read their levels.
+  `strata` (default true) adds `per_secondary_class` and `pooled_secondary_adjusted`: the same model stratified by
+  secondary class instead of primary class, over the bins whose CenSat record carries one. Bins without a secondary
+  class — and so the arrays made only of them — are held out, and bins carrying several follow `multilabel`:
+  `hold_out` (default; they would otherwise enter several strata and make them non-independent), `duplicate` (each
+  of its classes) or `composite` (the whole member list is one class). Because the secondary classes are fewer and
+  more spatially segregated than the primary ones, they have their own, lower gates: `min_bins_per_class`
+  (default 200, against 1000) and `site_gate.min_bins` / `min_clusters` (default 20 / 4, against 50 / 10). The two
+  analyses are pooled, BH-adjusted and shrunk separately, so an effect in one is not directly comparable with the
+  same motif's effect in the other, and the held-out-array validation covers the primary classes only.
+  `exclude`: secondary classes left out, by exact name.
+  To choose the gates before rerunning the models, `Rscript R/censat_gate_report.R <config>` writes
+  `work/models/gate_report/secondary_class_coverage.tsv` (bins and arrays per secondary class) and `gate_grid.tsv`
+  (for each candidate `min_bins` x `min_clusters`: the share of term x class comparisons gated out, how many classes
+  keep a term at all, and the median terms per class). It fits nothing and writes nothing the pipeline reads.
 - `exclude_censat_classes`: CenSat classes left out of every binding-model fit, by exact name as in the bin table (`hor`, `hsat3`, `ct`, …; `outside_censat` with `model_classes: censat`). An unknown name stops step 18 with the list of classes. The bins removed are counted in `table09e_models_level1_info.tsv`. Per-class fits of the other classes change only slightly (the GC strata are quantiles over all kept bins); pooled fits, Levels 2–3 and the similarity analysis no longer see these bins.
 - `modules`: module terms (default on). Every Level 1 task also fits a second term set: one term per motif module (primary memberships from step 05, among the model families) plus each model family without a module. A module's term is the sum of its members' motif terms, so its effect is the average per-family effect of the module (the family model with one shared coefficient per module). Modules listed in `modules.distinct_sites` instead count distinct sites per bin: sites of different member families that overlap by at least `motifs.family_cooccupancy_overlap` of the shorter width count once (compared with the first site of each group, never chained, so overlapping sites tiling an array do not merge into one); step 17 builds these counts (`work/bins/w<size>/module_sites.tsv.gz`). Module ids come from step 05 and change when it re-clusters. Results: `term_set = modules` rows in the model tables, Figure 9h, and `table09r_models_family_vs_module_fit.tsv` (held-out error of the two models on the same folds).
 - `site_gate` (`min_bins` 50, `min_clusters` 10): a term passes in a class when its sites fall in at least `min_bins` bins spread over at least `min_clusters` arrays / blocks (the standard-error clusters). A term with sites in a few bins or arrays gets a coefficient that just fits those bins, and its clustered standard error is unreliable. Coverage is counted once per run, before any sample's input filter, so the same terms pass in every sample. A failing term stays in the Level 1 fit (it keeps absorbing its own sites, so its signal is not pushed onto co-occurring families) but is marked `site_gate = fail` and left out of Levels 2–3.
@@ -814,3 +858,14 @@ This builds a synthetic genome with planted satellites, a CENP-B-box array, and 
 frame-shifted copies of one motif, two neighbouring pieces of a tandem repeat, and a degenerate motif. It needs the
 real MEME Suite `tomtom`/`fimo`. `bash tests/test_oligo_activation.sh [dir]` tests `extra/oligo_activation/` on synthetic plates and oligos
 with a planted motif effect. It needs the real MEME Suite `fimo` (crossrun environment), not the stubs.
+
+`bash tests/test_censat_secondary.sh [dir]` tests the CenSat primary and secondary classification end to end: the
+parser against a small annotation and, when `fengplab/chipseq` is checked out next to this repository (or
+`CHIPSEQ_REPO` points at it), against that repository's own fixture and expected classification; then the per-bin
+`secondary_set` column of `bin_table.py annotate`, and the `censat_secondary` feature set of the enrichment
+(a peak in a record with several secondary classes counted once under each). It needs `bedtools`.
+`bash tests/test_model_modules.sh [dir]` covers the binding models: the CenSat exclusion, module terms, the site
+gate, and the secondary classes (covariates in the primary fits, the separate secondary-class fits, the gate
+report). It uses the real `fixest` and `ashr` when they are installed and otherwise installs the `lm`-based
+stand-ins of `tests/make_fake_model_pkgs.R`, which check the wiring and planted effects but not those packages'
+own numerics; a run made with the stand-ins says so in its output.

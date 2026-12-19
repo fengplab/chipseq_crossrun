@@ -30,11 +30,17 @@ if [[ -z "$MAPPA" || ! -s "$MAPPA" ]]; then
 fi
 
 # ---------------------------------------------------------------- 1. annotation (cached per bin size and inputs)
-sig="w=$W;map=$(stat -c %Y "$MAPPA");cen=$(md5sum < "$WORK/annot/censat.class.bed" 2>/dev/null | cut -c1-12);rm=$(md5sum < "$WORK/annot/repeatmasker.class.bed" 2>/dev/null | cut -c1-12);fa=$GENOME_FASTA;sz=$(md5sum < "$SIZES" | cut -c1-12)"
+cen_sec=()
+if [[ "${CENSAT_SECONDARY:-0}" == "1" ]]; then
+    [[ -s "$WORK/annot/censat.secondary_sets.tsv" ]] || { log "ERROR: $WORK/annot/censat.secondary_sets.tsv missing (step 01)"; exit 1; }
+    cen_sec=(--censat-secondary-sets "$WORK/annot/censat.secondary_sets.tsv")
+fi
+sig="w=$W;map=$(stat -c %Y "$MAPPA");cen=$(md5sum < "$WORK/annot/censat.class.bed" 2>/dev/null | cut -c1-12);sec=$CENSAT_SECONDARY:$(cat ${cen_sec[@]+"$WORK/annot/censat.secondary_sets.tsv"} /dev/null | md5sum | cut -c1-12);rm=$(md5sum < "$WORK/annot/repeatmasker.class.bed" 2>/dev/null | cut -c1-12);fa=$GENOME_FASTA;sz=$(md5sum < "$SIZES" | cut -c1-12)"
 if [[ ! -s "$D/manifest.tsv" || ! -f "$D/.annot.sig" || "$(cat "$D/.annot.sig")" != "$sig" ]]; then
     log "bin annotation at $W bp"
     python3 "$ROOT/bin/bin_table.py" annotate --sizes "$SIZES" --bin "$W" --out "$B" \
         --censat "$WORK/annot/censat.class.bed" --rmsk "$WORK/annot/repeatmasker.class.bed" --mappability "$MAPPA" \
+        ${cen_sec[@]+"${cen_sec[@]}"} \
         --fasta "$GENOME_FASTA" --fasta-names "$WORK/annot/fasta_names.tsv"
     printf "%s\n" "$sig" > "$D/.annot.sig"
 else

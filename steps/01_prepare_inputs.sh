@@ -3,6 +3,10 @@
 # Every output uses canonical UCSC-style chromosome names (chr1..chr22, chrX, chrY, chrM).
 #   work/annot/chrom_alias.tsv, fasta_names.tsv, genome.sizes, chrom_naming_report.tsv
 #   work/annot/{repeatmasker,censat}.class.bed   chrom start end label (sorted)
+#   work/annot/censat_secondary.class.bed        chrom start end secondary_class: one row per record and
+#                                                secondary class, so records with several of them overlap
+#   work/annot/censat.secondary_sets.tsv         chrom start end primary_class set_id n_secondary members
+#   work/annot/censat_classification/            the CenSat classification summary and its long table
 #   work/annot/genes.bed, include.bed, exclude.bed (if configured)
 #   work/annot/rename_log.tsv                    per input: records, renamed, unrecognised names
 #   work/annot/chrom_overlap.tsv                 chromosomes shared between peaks and each annotation
@@ -26,16 +30,51 @@ to_bed() {  # bigBed -> BED on the fly, anything else passed through
     fi
 }
 
-for kind in repeatmasker censat; do
-    src=$([[ $kind == repeatmasker ]] && echo "$REPEATMASKER" || echo "$CENSAT")
-    out="$WORK/annot/$kind.class.bed"
-    if [[ -z "$src" ]]; then log "no $kind annotation configured; skipping"; rm -f "$out"; continue; fi
-    if [[ ! -s "$out" ]]; then
-        log "preparing $kind labels"
-        to_bed "$src" | python3 "$BIN/features_to_classbed.py" --kind "$kind" --genome "$G" --alias "$A" - \
-            | sort -k1,1 -k2,2n > "$out"
+out="$WORK/annot/repeatmasker.class.bed"
+if [[ -z "$REPEATMASKER" ]]; then
+    log "no repeatmasker annotation configured; skipping"; rm -f "$out"
+elif [[ ! -s "$out" ]]; then
+    log "preparing repeatmasker labels"
+    to_bed "$REPEATMASKER" | python3 "$BIN/features_to_classbed.py" --kind repeatmasker --genome "$G" --alias "$A" - \
+        | sort -k1,1 -k2,2n > "$out"
+fi
+
+# CenSat: primary classes (censat.class.bed, the file every other step reads), one row per record and secondary
+# class (censat_secondary.class.bed, overlapping on purpose), and the per-record secondary-class set
+# (censat.secondary_sets.tsv, never overlapping; for anything resolving a point to one record).
+# Rebuilt whenever the source, the class map, the rules or the parser change: the derived labels must never
+# outlive the annotation they came from (an annotation swap is silent otherwise).
+CEN_P="$WORK/annot/censat.class.bed"
+CEN_S="$WORK/annot/censat_secondary.class.bed"
+CEN_T="$WORK/annot/censat.secondary_sets.tsv"
+if [[ -z "$CENSAT" ]]; then
+    log "no censat annotation configured; skipping"
+    rm -f "$CEN_P" "$CEN_S" "$CEN_T" "$WORK/annot/censat.stamp"
+else
+    cen_stamp="src=$CENSAT;$(md5sum < "$CENSAT" | cut -c1-12);map=$(cat ${CENSAT_CLASS_MAP:+"$CENSAT_CLASS_MAP"} /dev/null | md5sum | cut -c1-12);rules=$(cat ${CENSAT_SECONDARY_RULES:+"$CENSAT_SECONDARY_RULES"} /dev/null | md5sum | cut -c1-12);sec=$CENSAT_SECONDARY;$(md5sum < "$BIN/censat_classes.py" | cut -c1-12)"
+    if [[ ! -s "$CEN_P" || ! -s "$CEN_T" || "$(cat "$WORK/annot/censat.stamp" 2>/dev/null)" != "$cen_stamp" ]]; then
+        log "preparing censat primary and secondary classes"
+        rm -f "$WORK/annot/censat.stamp"
+        mkdir -p "$WORK/annot/censat_classification"
+        t=$(mktemp -d)
+        to_bed "$CENSAT" | python3 "$BIN/censat_classes.py" - --genome "$G" --alias "$A" \
+            --class-map "${CENSAT_CLASS_MAP:-}" --secondary-rules "${CENSAT_SECONDARY_RULES:-}" \
+            --out-primary "$t/primary.bed" --out-secondary "$t/secondary.bed" --out-sets "$t/sets.tsv" \
+            --report-prefix "$WORK/annot/censat_classification/censat" \
+            $([[ "$CENSAT_SECONDARY" == "1" ]] || echo --allow-no-secondary)
+        sort -k1,1 -k2,2n "$t/primary.bed" > "$CEN_P"
+        sort -k1,1 -k2,2n "$t/secondary.bed" > "$CEN_S.tmp"
+        { head -1 "$t/sets.tsv"; tail -n +2 "$t/sets.tsv" | sort -k1,1 -k2,2n; } > "$CEN_T"
+        rm -rf "$t"
+        if [[ "$CENSAT_SECONDARY" == "1" ]]; then
+            [[ -s "$CEN_S.tmp" ]] || { log "ERROR: no CenSat secondary-class records were written"; exit 1; }
+            mv "$CEN_S.tmp" "$CEN_S"
+        else
+            rm -f "$CEN_S.tmp" "$CEN_S"
+        fi
+        printf "%s\n" "$cen_stamp" > "$WORK/annot/censat.stamp"
     fi
-done
+fi
 
 if [[ -n "$GENES_BED" ]]; then
     zcat -f "$GENES_BED" | rename_chroms genes \

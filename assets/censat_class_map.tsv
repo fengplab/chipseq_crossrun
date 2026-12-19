@@ -1,0 +1,19 @@
+# CenSat primary class map (--censat_class_map). One line per raw class: raw_class<TAB>primary_class<TAB>note.
+# The raw class is the CenSat feature name without its parenthetical description and trailing '_<number>' parts
+# (e.g. 'censat_Y_13(...)' -> 'censat_Y'). Raw classes not listed here keep their own name.
+# CenSat v2.1 tags chromosome-specific arrays with _X / _Y. These X/Y classes stay separate primary classes:
+hsat1B_Y	hsat1B_Y	kept separate
+hsat3_Y	hsat3_Y	kept separate
+hor_X	hor_X	kept separate
+hor_Y	hor_Y	kept separate
+bsat_Y	bsat_Y	kept separate
+censat_Y	censat_Y	kept separate
+ct_Y	ct_Y	kept separate
+# All other X/Y twins are merged into their main class (subtypes are kept as secondary classes):
+censat_X	censat	merged
+ct_X	ct	merged
+dhor_X	dhor	merged
+gsat_X	gsat	merged
+gsat_Y	gsat	merged
+mon_X	mon	merged
+mon_Y	mon	merged

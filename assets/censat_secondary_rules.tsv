@@ -1,0 +1,25 @@
+# CenSat secondary-class rules (--censat_secondary_rules). Tab-separated: rule, primary, from, to, note.
+# primary = * (all) or comma-separated primary classes, after --censat_class_map. Rules are applied in this order:
+#   replace         whole entries of the raw parenthetical text, before splitting on "," and ";"
+#   continue        an entry matching the regex "from" is a suffix of the entry before it ("to" = joiner)
+#   rename, regex   exact entry / full-match regex (\1 = group), in file order; to = NA removes the entry
+#   prefix_*        entries of at most prefix_max_len characters get the primary-class prefix (prefix_name;
+#                   default: the primary class without _X/_Y), except entries listed in prefix_exempt
+# Decided 2026-12-16 from the CenSat v2.1 classification summary.
+replace	*	rnd-6_family-13719,20	rnd-6_family-13719,rnd-6_family-13720	two RepeatModeler families written in shorthand
+continue	hor	^[A-Z]$	-	"S3C1H2-A,B" lists S3C1H2-A and S3C1H2-B
+rename	*	ACRO_Composite	ACRO_composite	case-only duplicate
+rename	*	HSAT5	HSat5	case-only duplicate
+rename	*	TAR/GSATII	GSATII/TAR	same label, other order (no split on "/": HOR names use it)
+rename	*	TAR1	TAR	duplicate (GSATII/TAR1 stays a separate label)
+rename	*	Unknown	NA	placeholder: no secondary class
+rename	*	no_beta	LSAU_BSR_only	more informative label (user decision, from the original source)
+rename	*	5S	5SrDNA	clearer label; long enough to need no prefix
+regex	*	S01/1(C.*)	S1\1	"S01/1" = SF01 (older name, kept for searches) or SF1: same superfamily, so S01/1C3H1L = S1C3H1L
+regex	*	SF0([0-9])	SF\1	leading zero: SF01 = SF1 (duplicates)
+regex	*	S0([0-9].*)	S\1	leading zero: S01C3H2 = S1C3H2 (duplicates)
+prefix_max_len	*	2		short labels (B, A1, A4, A, ...) get the primary-class prefix
+prefix_name	hsat1A	HSat1A		conventional capitalisation
+prefix_name	hsat1B,hsat1B_Y	HSat1B		Y twin shares the autosomal label
+prefix_name	hsat2	HSat2		conventional capitalisation
+prefix_name	hsat3,hsat3_Y	HSat3		Y twin shares the autosomal label (A4 on hsat3_Y = HSat3A4)
