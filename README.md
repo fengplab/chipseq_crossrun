@@ -496,6 +496,35 @@ python3 bin/make_igv_session.py --out igv/HSV_24h --crossrun-config config_human
 ```
 With `--crossrun-config`, the FASTA, bigBeds, BAM, peaks and the bundle's alias table come from the run; explicit options override them. A GTF that is already bgzipped and indexed (`.tbi` or `.csi` beside it) is used as-is, and its chromosome names are read from the index; the script warns if the index is older than the GTF. Otherwise the script writes a sorted, bgzipped, tabix-indexed copy so IGV loads it quickly (`--no-index-gtf` uses the GTF as given). The two large derived files are written once, beside the originals, and reused by every later session, so all sessions reference one central copy: `chr_<fasta name>` plus `.fai` next to the FASTA (with `--resolve chr-fasta`), and `sorted_<gtf name>.gz` plus `.tbi` next to the GTF. Only the file-name prefix changes, because IGV chooses the format from the extension; a GTF must therefore end in `.gtf`, `.gff` or `.gff3` (optionally `.gz`), and the script warns otherwise. A derived file is rebuilt when its original is newer. `--shared-dir DIR` puts both in another folder; if the original's folder is not writable and no `--shared-dir` is given, the copy goes into the session folder with a warning. Copies that earlier versions wrote into a session folder (`genome.chr.fa`, `<name>.gtf.sorted.gz`, `<name>.sorted.gtf.gz`) are moved to the central location on the next run for that folder; sessions in other folders that pointed at them need regenerating. `--rewrite-prefix OLD=NEW` (repeatable) rewrites paths in the session for a computer that mounts the files elsewhere, e.g. `--rewrite-prefix /home/bradlem9/isilon=/Volumes/fengplab`. Files are still read through their local paths for the notation check. Matching is by whole folder name, and trailing slashes don't matter. Any session path that matches no prefix is listed as a warning, since IGV on the other computer won't find it. Put `--out` somewhere the other computer can see, because the session, `genome.json` and the alias file are written there; the FASTA and GTF folders must be visible there too. Open the result in IGV Desktop (2.11 or later) with File > Open Session.
 
+## Clearing stale results (`bin/clean_outputs.py`)
+
+A rerun reuses whatever is already in `work/`, and most steps decide that by looking for their output file, so
+after a change of inputs or settings the safe move is to delete the outputs of every step the change affects.
+
+```bash
+python3 bin/clean_outputs.py config/<run>.yaml --steps 5-9,17-21        # dry run: what would go, with sizes
+python3 bin/clean_outputs.py config/<run>.yaml --steps 6 --downstream   # step 6 and every step after it
+python3 bin/clean_outputs.py config/<run>.yaml --steps 5-9 --yes        # delete
+python3 bin/clean_outputs.py config/<run>.yaml --all --yes              # start the whole run again
+python3 bin/clean_outputs.py --check                                    # the step map against the code
+```
+
+Nothing is deleted without `--yes`, and everything deleted has to lie inside the config's `outdir`: the raw data,
+the config and the repository are never touched, and a path resolving outside `outdir` (through a symlink, say)
+stops the run. Each deletion is logged to `<outdir>/logs/clean_outputs_<timestamp>.log`, one line per path.
+
+Two caches are kept unless `--include-cache`, because they are keyed by content rather than by configuration and
+both cost hours to rebuild: `work/bins/fimo/` (the genome-wide FIMO sites per family representative, shared by
+steps 05 and 17) and `work/qc/mappability_k*.bedgraph*` (the GenMap track; the index itself usually lives outside
+`outdir` and is never touched). They survive even when the step being cleaned deletes the directory around them.
+Step logs under `<outdir>/logs/` are kept unless `--logs`.
+
+Which tables and figures belong to a step is read out of that step's own source files rather than from a list in
+the script, so it cannot drift as outputs are added or renamed; `--check` verifies that every table and figure the
+code writes is claimed by exactly one step (`bin/check_names.py` checks the names themselves). Steps 2-4 are motif
+discovery and the families: cleaning them means rediscovering motifs and renumbering families, so leave them alone
+unless that is what you mean to do.
+
 ## Methods notes
 
 **Motif families.** A family holds motifs that are the same motif up to a shift (frame) or reverse complement;
@@ -859,6 +888,9 @@ frame-shifted copies of one motif, two neighbouring pieces of a tandem repeat, a
 real MEME Suite `tomtom`/`fimo`. `bash tests/test_oligo_activation.sh [dir]` tests `extra/oligo_activation/` on synthetic plates and oligos
 with a planted motif effect. It needs the real MEME Suite `fimo` (crossrun environment), not the stubs.
 
+`bash tests/test_clean_outputs.sh [dir]` checks `bin/clean_outputs.py` on a fake output tree: the step map, that a
+dry run changes nothing, that a cache inside a deleted directory survives, and that an outdir pointing at a
+checkout or a path resolving outside it is refused.
 `bash tests/test_censat_secondary.sh [dir]` tests the CenSat primary and secondary classification end to end: the
 parser against a small annotation and, when `fengplab/chipseq` is checked out next to this repository (or
 `CHIPSEQ_REPO` points at it), against that repository's own fixture and expected classification; then the per-bin
