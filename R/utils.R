@@ -110,20 +110,32 @@ read_tomtom <- function(path) {
 ## ---------------------------------------------------------------------------------------------
 ## Human-readable labels
 ## ---------------------------------------------------------------------------------------------
+## CenSat v2.0 had a primary class 'active_hor'; v2.1 dropped it and marks the live (active) array with a
+## trailing 'L' on the array name in the parentheses, which is a secondary class here. So under v2.1 every HOR
+## array, live or not, has primary class hor / hor_X / hor_Y, and this lookup must not call any of them inactive:
+## the activity split is reported through the censat_secondary labels hor_active / hor_not_active instead.
+## 'active_hor' is kept for runs against a v2.0 annotation, where it is a class of its own.
 CENSAT_NAMES <- c(
   active_hor = "Alpha-satellite HOR, active (kinetochore site)",
-  hor        = "Alpha-satellite HOR, inactive",
+  hor        = "Alpha-satellite HOR",
+  hor_X      = "Alpha-satellite HOR, chrX",
+  hor_Y      = "Alpha-satellite HOR, chrY",
   dhor       = "Alpha-satellite HOR, divergent",
   mon        = "Alpha-satellite, monomeric",
   hsat1A     = "Human satellite 1A (HSat1A)",
   hsat1B     = "Human satellite 1B (HSat1B)",
+  hsat1B_Y   = "Human satellite 1B (HSat1B), chrY",
   hsat1      = "Human satellite 1 (HSat1)",
   hsat2      = "Human satellite 2 (HSat2)",
   hsat3      = "Human satellite 3 (HSat3)",
+  hsat3_Y    = "Human satellite 3 (HSat3), chrY",
   bsat       = "Beta-satellite (BSat)",
+  bsat_Y     = "Beta-satellite (BSat), chrY",
   gsat       = "Gamma-satellite (GSat)",
   censat     = "Other centromeric satellite",
+  censat_Y   = "Other centromeric satellite, chrY",
   ct         = "Centromeric transition region",
+  ct_Y       = "Centromeric transition region, chrY",
   rDNA       = "rDNA array",
   ANY        = "Any centromeric/satellite region")
 
@@ -140,8 +152,15 @@ pretty_repeat <- function(x) ifelse(x == "ANY", "Any RepeatMasker repeat", x)
 
 ## CenSat secondary classes are the labels inside a feature name (HSat2A1, S3C1H1L, GSATII, ...): they have no
 ## fixed vocabulary to pretty-print, so they are shown as written, with ANY and no_secondary spelled out.
-pretty_secondary <- function(x) ifelse(x == "ANY", "Any CenSat record with a secondary class",
-                                ifelse(x == "no_secondary", "CenSat record without a secondary class", x))
+## hor_active / hor_not_active are the two aggregate labels step 01 derives from the trailing 'L' of the array
+## name (bin/censat_classes.py, hor_activity). They sit beside the individual arrays in this feature set, so a
+## HOR peak is counted under both its array and its activity: see the note on the censat_secondary tables.
+CENSAT_SECONDARY_NAMES <- c(
+  ANY            = "Any CenSat record with a secondary class",
+  no_secondary   = "CenSat record without a secondary class",
+  hor_active     = "Alpha-satellite HOR, active (array name ends in L; kinetochore site)",
+  hor_not_active = "Alpha-satellite HOR, not active (array named, name does not end in L)")
+pretty_secondary <- function(x) { y <- unname(CENSAT_SECONDARY_NAMES[x]); ifelse(is.na(y), x, y) }
 
 pretty_label <- function(feature_set, label) {
   feature_set <- rep_len(feature_set, length(label))

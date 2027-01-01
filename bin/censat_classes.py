@@ -23,11 +23,17 @@ used as they are).
 Outputs (written unsorted; the caller sorts the BED files the same way as every other annotation):
   --out-primary    BED4  chrom start end primary_class            (the file every existing step reads)
   --out-secondary  BED4  chrom start end secondary_class          one row per record and secondary class,
-                   so records with several secondary classes overlap each other on purpose
+                   so records with several secondary classes overlap each other on purpose, plus one
+                   'hor_active' / 'hor_not_active' row per HOR record whose array is named (see hor_activity).
+                   The aggregate labels are deliberately NOT in --out-sets: they are a grouping over peaks and
+                   motif sites, not a per-bin stratum, and adding them there would make every HOR bin multi-label
+                   and so drop it from the binding models' secondary strata.
   --out-sets       TSV   chrom start end primary_class set_id n_secondary members
                    one row per record, never overlapping: for anything that resolves a point (a motif site
                    or a bin midpoint) to exactly one record. set_id 0 = no secondary class.
-  --report-prefix  PREFIX.censat_classification.txt and PREFIX.censat_secondary.tsv (as in chipseq)
+  --report-prefix  PREFIX.censat_classification.txt and PREFIX.censat_secondary.tsv (as in chipseq), plus
+                   PREFIX.hor_activity.tsv: one row per alpha-satellite HOR record with the activity derived from
+                   the trailing 'L' of its array name (see hor_activity)
 
 Coordinates are BED throughout (0-based, half-open); nothing here converts them.
 """
@@ -239,6 +245,29 @@ def read_class_map(path):
 # --------------------------------------------------------------------------------------------------
 
 
+def hor_activity(primary, sec):
+    """'hor_active' / 'hor_not_active' for an alpha-satellite HOR record whose array is named, else None.
+
+    CenSat v2.0 had a primary class 'active_hor'; v2.1 dropped it and marks the live (active) array with a
+    trailing 'L' on the array name inside the parentheses ('hor_1_1(S1C1H1L)'), which is a secondary class here.
+    These two aggregate labels put that distinction back into the censat_secondary feature set, so the enrichment
+    computes it against the same shuffled null as every other label instead of it being summed afterwards (a peak
+    spanning two live arrays would be counted twice by a sum over labels; count_labels keys on peak x label and
+    counts it once here).
+
+    A HOR record with no secondary class at all gets neither label: its array is unnamed, so it cannot be called
+    not-active without asserting something the annotation does not say. A record carrying both an 'L' and a non-'L'
+    array is counted as active -- a live array is present in it -- and is reported separately, because that case
+    has no single answer.
+
+    Scoped to primary classes starting with 'hor' (hor, hor_X, hor_Y after --class-map); 'dhor' and every other
+    class are left alone even if a label of theirs ends in L.
+    """
+    if not sec or not primary.startswith("hor"):
+        return None
+    return "hor_active" if any(lab.endswith("L") for lab in sec) else "hor_not_active"
+
+
 def clean_text(text):
     text = str(text).strip().replace("\t", "_").replace(" ", "_")
     return text if text else "NA"
@@ -351,6 +380,9 @@ def main(args=None):
             p.write("{}\t{}\t{}\t{}\n".format(chrom, start, end, primary))
             for lab in sec:
                 s.write("{}\t{}\t{}\t{}\n".format(chrom, start, end, lab))
+            act = hor_activity(primary, sec)
+            if act:
+                s.write("{}\t{}\t{}\t{}\n".format(chrom, start, end, act))
             key = ",".join(sec)
             t.write("{}\t{}\t{}\t{}\t{}\t{}\t{}\n".format(chrom, start, end, primary, set_id.get(key, 0),
                                                           len(sec), key if sec else "NA"))
@@ -359,6 +391,19 @@ def main(args=None):
           "{} distinct secondary-class sets; {}/{} records have no secondary class".format(
               len({r[5] for r in rows}), len({x for r in rows for x in r[6]}), n_sec_rows, len(members),
               sum(1 for r in rows if not r[6]), len(rows)), file=sys.stderr)
+    hor = [(r, hor_activity(r[5], r[6])) for r in rows if r[5].startswith("hor")]
+    both = [r for r, _ in hor if any(l.endswith("L") for l in r[6]) and any(not l.endswith("L") for l in r[6])]
+    print("[censat_classes] alpha-satellite HOR records: {} active (a secondary class ends in L), {} not active, "
+          "{} with no secondary class (neither label); {} carry both an L and a non-L array".format(
+              sum(1 for _, a_ in hor if a_ == "hor_active"), sum(1 for _, a_ in hor if a_ == "hor_not_active"),
+              sum(1 for _, a_ in hor if a_ is None), len(both)), file=sys.stderr)
+    if a.report_prefix:
+        with open(a.report_prefix + ".hor_activity.tsv", "w") as fh:
+            fh.write("chrom\tstart\tend\tname\tprimary_class\tactivity\tarrays\tboth_L_and_non_L\n")
+            for r, a_ in hor:
+                fh.write("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n".format(
+                    r[0], r[1], r[2], r[3], r[5], a_ or "unknown", ",".join(r[6]) or "NA",
+                    "yes" if r in both else "no"))
     if n_sec_rows == 0 and not a.allow_no_secondary:
         sys.exit("[censat_classes] no secondary classes parsed from any feature name: the annotation's names carry "
                  "no parenthetical description (e.g. 'hsat2_1_1(HSat2A1)'). Check that --censat points at a CenSat "

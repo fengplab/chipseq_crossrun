@@ -21,6 +21,10 @@ chr1	3000	4000	gsat_1_1(GSATII;GSATX)	0	.	0	0	0,0,0
 chr1	4000	5000	ct_1_1	0	.	0	0	0,0,0
 chr2	0	1000	hor_X_1(S3CXH1L)	0	.	0	0	0,0,0
 chr2	1000	2000	hsat3_Y_1(A4)	0	.	0	0	0,0,0
+chr2	2000	3000	hor_1_2(S2C2H2)	0	.	0	0	0,0,0
+chr2	3000	4000	hor_1_3	0	.	0	0	0,0,0
+chr2	4000	5000	dhor_1_1(S2C3H1L)	0	.	0	0	0,0,0
+chr2	5000	6000	hor_Y_1(S3CYH1L,S3CYH2)	0	.	0	0	0,0,0
 BED
 python3 "$ROOT/bin/censat_classes.py" "$O/censat.bed" --genome "$O/genome.sizes" \
     --class-map "$ROOT/assets/censat_class_map.tsv" --secondary-rules "$ROOT/assets/censat_secondary_rules.tsv" \
@@ -52,9 +56,27 @@ ok(not any(s[0] == "chr1" and s[1] == 2000 for s in sec), "'Unknown' leaves the 
 ok(("chr2", 1000, "HSat3A4") in sec, "the Y twin uses the autosomal prefix (A4 on hsat3_Y -> HSat3A4)")
 ok(len([s for s in sec if s[1] == 1000 and s[0] == "chr1"]) == 2, "a record with two secondary classes has two rows")
 
+## the activity aggregate derived from the trailing L of the array name
+act = {(r[0], int(r[1])): r[3] for r in rows(O + "/secondary.bed") if r[3].startswith("hor_")}
+ok(act.get(("chr1", 0)) == "hor_active", "a HOR array ending in L is hor_active")
+ok(act.get(("chr2", 0)) == "hor_active", "hor_X with an L array is hor_active")
+ok(act.get(("chr2", 2000)) == "hor_not_active", "a named HOR array without L is hor_not_active")
+ok(("chr2", 3000) not in act, "a HOR record with no array name gets neither label (not called inactive)")
+ok(("chr2", 4000) not in act, "dhor is left alone even with an L array")
+ok(act.get(("chr2", 5000)) == "hor_active", "a record with both an L and a non-L array counts as active")
+ok(not any(k[0] == "chr1" and k[1] == 1000 for k in act), "hsat2 gets no activity label")
+hact = rows(O + "/censat.hor_activity.tsv", hdr=True)
+ok(len(hact) == 5, "one row per HOR record in the activity table (5 here)")
+byh = {(r[0], int(r[1])): r for r in hact}
+ok(byh[("chr2", 3000)][5] == "unknown", "the unnamed HOR array is recorded as unknown, not inactive")
+ok(byh[("chr2", 5000)][7] == "yes", "the both-L-and-non-L record is flagged in the activity table")
+
 st = rows(O + "/sets.tsv", hdr=True)
 ok(all(len(r) == 7 for r in st), "the sets file has one row per record")
+ok(not any("hor_active" in r[6] or "hor_not_active" in r[6] for r in st),
+   "the activity labels are NOT in the sets file: they must not make HOR bins multi-label in the models")
 ok(len(st) == len(pri), "every CenSat record is in the sets file exactly once")
+ok(len(pri) == 11, "all eleven records of the fixture are classified")
 by = {(r[0], int(r[1])): r for r in st}
 ok(by[("chr1", 1000)][6] == "HSat2A1,HSat2B" and by[("chr1", 1000)][5] == "2", "the set lists both members")
 ok(by[("chr1", 2000)][4] == "0" and by[("chr1", 2000)][6] == "NA", "a record without a secondary class has set_id 0")
@@ -111,12 +133,15 @@ ok = lambda c, w: (print("  ok:", w) if c else sys.exit("FAIL: " + w))
 cs = dict(l.split("\t") for l in open(O + "/counts.secondary.tsv").read().split("\n") if l)
 cp = dict(l.split("\t") for l in open(O + "/counts.primary.tsv").read().split("\n") if l)
 ok(cs.get("S1C1H1L") == "1", "the peak in the hor record is counted under its secondary class")
+ok(cs.get("hor_active") == "1", "and under the activity aggregate of that record")
+ok("hor_not_active" not in cs, "no peak is in a not-active HOR record here")
 ok(cs.get("HSat2A1") == "1" and cs.get("HSat2B") == "1", "the peak in the two-class record is counted under each")
-ok(sum(int(v) for k, v in cs.items() if k != "ANY") == 3 > 2,
-   "the secondary labels do not partition the peaks: 3 label counts for 2 labelled peaks")
+ok(sum(int(v) for k, v in cs.items() if k != "ANY") == 4 > 2,
+   "the secondary labels do not partition the peaks: 4 label counts for 2 labelled peaks")
 ok(cp.get("ANY") == "3", "all three peaks are in a CenSat record (the primary feature set's ANY)")
 lab = [l.split("\t") for l in open(O + "/labels.secondary.tsv").read().split("\n") if l]
-ok(sorted(x[2] for x in lab) == ["HSat2A1", "HSat2B", "S1C1H1L"], "per-peak labels list every secondary class")
+ok(sorted(x[2] for x in lab) == ["HSat2A1", "HSat2B", "S1C1H1L", "hor_active"],
+   "per-peak labels list every secondary class and the activity aggregate")
 ok(not any(x[0] == "chr1|p3" for x in lab), "the peak in the record without a secondary class gets no label")
 print("[test] enrichment feature set: ok")
 PY
