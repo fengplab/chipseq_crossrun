@@ -154,6 +154,21 @@ if [[ -n "$KNOWN_DBS" ]]; then
     fi
     printf "%s\n" "$DB_SIG" > "$WORK/known/sea/dbs.sig"
 fi
+# Step 01's per-sample files have to be there before any scan: without them the first failure is an awk error
+# deep in one parallel task, which is hard to read and leaves the other samples half scanned.
+missing=()
+while read -r s _; do
+    [[ -s "$WORK/seqs/$s.fa" ]] || missing+=("work/seqs/$s.fa (step 03)")
+    if [[ -n "$SPACING_FLANK" ]]; then
+        [[ -s "$WORK/peaks/$s.bed5" ]] || missing+=("work/peaks/$s.bed5 (step 01)")
+    fi
+done < <(sample_col sample_id)
+if (( ${#missing[@]} )); then
+    log "ERROR: ${#missing[@]} input file(s) of earlier steps are missing; rerun those steps before step 05:"
+    printf '  %s\n' "${missing[@]}" >&2
+    exit 1
+fi
+
 cut -f1 <(sample_col peaks_file) | xargs -P "$THREADS" -I{} bash -c 'scan_sample "$@"' _ {}
 
 if [[ -n "$KNOWN_DBS" ]]; then
