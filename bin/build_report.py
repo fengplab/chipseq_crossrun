@@ -75,6 +75,8 @@ def subcaption(prefix, stem, cfg):
         return "Centromeric/satellite (CenSat) classes" if "censat" in rest else "RepeatMasker classes"
     if prefix == "fig06c":
         return "Samples grouped by '%s'" % rest.replace("upset_", "", 1)
+    if prefix == "fig06h":
+        return "Samples grouped by '%s'" % rest.replace("consensus_upset_", "", 1)
     if prefix == "fig08c":
         return "Sample: %s" % rest.replace("insert_", "", 1)
     return ""

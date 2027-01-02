@@ -83,7 +83,7 @@ Steps are resumable. Finished per-sample outputs are reused; delete them from `<
 | 5 | `steps/05_motif_scan.sh` | FIMO scan of every sample (and its background) with every family; SEA of known motifs per sample; Tomtom vs known; genome-wide FIMO of every family and sites by CenSat class and chromosome (`motifs.genome_sites`) |
 | 6 | `steps/06_repeat_enrichment.sh` | Observed vs shuffled peak counts per repeat/CenSat label |
 | 7 | `steps/07_reads_in_repeats.sh` | Optional: IP vs control read fractions per label (featureCounts) |
-| 8 | `steps/08_regions.sh` | Merged cross-sample regions, labels, nearest gene, input overlap, pairwise Jaccard, genome bins |
+| 8 | `steps/08_regions.sh` | Merged cross-sample regions, labels, nearest gene, input overlap, pairwise Jaccard, genome bins, summit-anchored consensus peaks |
 | 9 | `steps/09_peak_info.sh`, `R/05_peaks.R`, `R/06_contigs.R`, `R/10_motifs.R` | Sample overview (report section 1) and motif content, Q1 (section 2) |
 | 10 | `R/20_repeats.R` | Repeats, centromeres and satellites, Q2 (section 3) |
 | 11 | `R/30_known_motifs.R`, `R/31_known_tf_terms.R` | Known motifs and TF terms, Q3 (section 4) |
@@ -326,6 +326,28 @@ the one to read. Peaks in a record with no secondary class are simply absent fro
 - `table06b_recurrent_regions` (top N) and `table06a_all_regions`. Per region: number of samples, distinct conditions, batches and levels of each condition variable, repeat/CenSat labels, nearest gene, input-peak overlap, and a `likely_artifact` flag.
 - `table06c_jaccard_matrix`, `table06d_hotspot_bins`.
 - Figures: `fig06a` recurrence histogram, `fig06b` Jaccard heatmap, `fig06c` UpSet by `upset_group_var`, `fig06d` genome-wide hotspot bins.
+
+*Consensus peaks: support for one peak, not for a range.* A merged region says that a range holds peaks from N
+samples, which over a wide satellite region can be N different peaks in N different places. The consensus peaks
+answer the locus-specific question instead: a peak is **supported** by another sample when that sample has a peak
+**summit** within `regions.consensus_radius` bp of this peak's summit (150 by default, about half a fragment, which
+is the precision a summit has). `n_support_covering` reports the looser question, whether the summit merely falls
+inside another sample's peak. Summits are clustered with the anchor rule of `bin/bin_table.py` (`distinct_clusters`):
+a summit joins the open cluster only when it is within the radius of the cluster's *first* summit and its sample is
+not in the cluster yet, never by chaining, so peaks tiling a satellite array cannot merge into one consensus peak --
+the same failure as the merged regions, one level down. Only samples the `regions` key of `qc_exclude` keeps are
+counted, and a sample with no peak file still counts in the denominator of `support_fraction`.
+
+- `table06e_consensus_peaks`: one row per consensus peak, with its representative summit (the strongest member's),
+  the member samples, the spread of their summits, the signal summary, the CenSat/RepeatMasker labels, the nearest
+  gene and the `likely_artifact` flag.
+- `table06f_peak_support`: one row per peak of every eligible sample, with its consensus peak, `n_support`, the
+  supporting samples, the distance to the closest supporting summit and that annotation. This is the table to query
+  when choosing a sequence to test; sequences themselves come from `chrom` and `rep_summit` in `table06e`.
+- `table06g_support_by_sample` (replicates kept separate: reproducibility is a property of one library) and
+  `table06h_support_sensitivity` (the same counts at other radii).
+- Figures: `fig06e` support per sample, `fig06f` support against peak strength, `fig06g` the radius sensitivity,
+  `fig06h` UpSet on consensus peaks by `upset_group_var`.
 
 **Q5. Metadata effects**
 

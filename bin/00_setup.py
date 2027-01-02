@@ -421,6 +421,14 @@ def main():
     reg = cfg.get("regions", {}) or {}
     bns = cfg.get("bins", {}) or {}
     bmod = cfg.get("binding_models", {}) or {}
+    cons_r = reg.get("consensus_radius", 150)
+    if isinstance(cons_r, bool) or not isinstance(cons_r, int) or not 1 <= cons_r <= 100000:
+        die(f"regions.consensus_radius must be a whole number of bp between 1 and 100000 (got {cons_r!r})")
+    cons_s = reg.get("consensus_sensitivity") or [50, 100, 150, 250, 500]
+    if not isinstance(cons_s, list) or any(isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 100000
+                                           for v in cons_s):
+        die("regions.consensus_sensitivity must be a list of whole numbers of bp between 1 and 100000 "
+            f"(got {cons_s!r})")
     if not isinstance(mot.get("genome_sites", True), bool):
         die("motifs.genome_sites must be true or false")
     fmo = mot.get("family_modules") or {}
@@ -720,6 +728,9 @@ def main():
         "QC_INSERT_MAX": qc.get("insert_max", 1000),
         "QC_INSERT_GENOME_FRACTION": qc.get("insert_genome_fraction", 0.01),
         "BIN_SIZE": reg.get("bin_size", 100000),
+        "CONSENSUS_RADIUS": cons_r,
+        "CONSENSUS_SENSITIVITY": ",".join(str(v) for v in cons_s),
+        "CONDITION_VARS": ",".join(cfg.get("condition_vars") or []),
         "INPUT_PEAKS_DIR": os.path.abspath(reg["input_peaks_dir"]) if reg.get("input_peaks_dir") else "",
         "MODELS_ENABLED": "1" if bmod.get("enabled", True) else "0",
         # binding-model module terms: modules counted as distinct sites are built in step 17 (bin_table.py module_sites)
