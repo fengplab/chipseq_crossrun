@@ -810,3 +810,65 @@ table08i_insert_median_shift_pooled	median_insert_control	Median insert size of 
 table08i_insert_median_shift_pooled	shift	median_insert_ip minus median_insert_control, bp. Positive means the IP's fragments in this class are longer than the control's.
 *	qc_pass	Whether the sample passed QC (pass / fail), from the manifest's qc_pass column. Failed samples are left out of the analyses listed in the config's qc_exclude and kept in the rest; the report's Sample QC section says which, and the criteria used for the run.
 table09a_design_samples	reason	Why a sample is not in the binding models: no IP BAM, no control BAM, QC fail (manifest qc_pass, when qc_exclude.binding_models is on), or a combination. Empty when the sample is included.
+table06e_consensus_peaks	_table_	One row per consensus peak: a cluster of peak summits from different samples that fall within the configured radius of the cluster's first summit (bin/consensus_peaks.py).
+table06e_consensus_peaks	consensus_peak_id	Consensus-peak identifier (CP and a seven-digit number).
+table06e_consensus_peaks	chrom	Contig.
+table06e_consensus_peaks	anchor_summit	Summit of the cluster's first peak, the position every member was compared with (0-based).
+table06e_consensus_peaks	rep_summit	Summit of the member with the highest signal value: the position to take a sequence from (0-based).
+table06e_consensus_peaks	rep_sample	Sample that member came from.
+table06e_consensus_peaks	first_summit	Leftmost member summit (0-based).
+table06e_consensus_peaks	last_summit	Rightmost member summit (0-based); with first_summit it gives the spread of the cluster.
+table06e_consensus_peaks	n_samples	Number of samples with a peak in this consensus peak (one peak per sample at most).
+table06e_consensus_peaks	n_conditions	Number of distinct conditions (config condition_vars) among them.
+table06e_consensus_peaks	samples	Comma-separated list of those samples.
+table06e_consensus_peaks	median_signal	Median MACS fold enrichment over the members.
+table06e_consensus_peaks	min_signal	Lowest member fold enrichment.
+table06e_consensus_peaks	max_signal	Highest member fold enrichment.
+table06e_consensus_peaks	repeatmasker	RepeatMasker classes overlapping the representative summit.
+table06e_consensus_peaks	censat	CenSat primary classes overlapping the representative summit.
+table06e_consensus_peaks	censat_secondary	CenSat secondary classes overlapping the representative summit.
+table06e_consensus_peaks	nearest_gene	Nearest gene to the representative summit.
+table06e_consensus_peaks	distance_to_gene	Distance to that gene in bp (0 = inside it).
+table06e_consensus_peaks	n_input_peak_sets	Number of input/IgG peak sets with a peak covering the representative summit.
+table06e_consensus_peaks	likely_artifact	TRUE when n_input_peak_sets > 0: the position is also called in a control.
+table06f_peak_support	_table_	One row per peak of every eligible sample, with how many other samples support it at its own summit and the annotation of its consensus peak. This is the table to query when choosing a sequence to test.
+table06f_peak_support	consensus_peak_id	Consensus peak this peak belongs to.
+table06f_peak_support	sample_id	Sample the peak was called in.
+table06f_peak_support	peak_id	Peak name from the caller, prefixed with the sample id.
+table06f_peak_support	chrom	Contig.
+table06f_peak_support	start	Peak start (0-based, half-open).
+table06f_peak_support	end	Peak end (0-based, half-open).
+table06f_peak_support	summit	Peak summit (0-based): narrowPeak start plus its summit offset, or the interval midpoint when the peak format carries no offset.
+table06f_peak_support	signal_value	MACS fold enrichment of the peak.
+table06f_peak_support	neglog10_q	-log10 of the peak's q-value.
+table06f_peak_support	rank_in_sample	Rank of the peak within its own sample by fold enrichment (1 = strongest).
+table06f_peak_support	n_samples	Size of its consensus peak, this peak included.
+table06f_peak_support	n_support	Number of OTHER samples with a summit within the radius of this peak's summit.
+table06f_peak_support	support_fraction	n_support divided by the number of other eligible samples (samples with no peak file count in the denominator).
+table06f_peak_support	n_conditions	Number of distinct conditions (config condition_vars) among this peak's sample and its supporting samples.
+table06f_peak_support	supporting_samples	Comma-separated list of the supporting samples; NA when there are none.
+table06f_peak_support	nearest_support_bp	Distance to the closest supporting summit in bp; NA when there is none.
+table06f_peak_support	n_support_covering	The looser definition: other samples with a peak whose interval covers this summit, whatever their own summit.
+table06f_peak_support	support_fraction_covering	n_support_covering divided by the number of other eligible samples.
+table06f_peak_support	summit_is_midpoint	yes when the summit is the interval midpoint rather than a called summit, so the radius is measuring midpoints.
+table06f_peak_support	repeatmasker	RepeatMasker classes at the consensus peak's representative summit.
+table06f_peak_support	censat	CenSat primary classes there.
+table06f_peak_support	censat_secondary	CenSat secondary classes there.
+table06f_peak_support	nearest_gene	Nearest gene to that summit.
+table06f_peak_support	distance_to_gene	Distance to that gene in bp.
+table06f_peak_support	n_input_peak_sets	Input/IgG peak sets covering that summit.
+table06f_peak_support	likely_artifact	TRUE when the position is also called in a control.
+table06g_support_by_sample	_table_	How reproducible each sample's peaks are. Replicates are kept separate: support is a property of the individual library.
+table06g_support_by_sample	sample_id	Sample.
+table06g_support_by_sample	n_peaks	Peaks called in it.
+table06g_support_by_sample	median_support	Median number of other samples supporting one of its peaks.
+table06g_support_by_sample	pct_supported	Percentage of its peaks with at least one supporting sample.
+table06g_support_by_sample	pct_2_or_more	Percentage with at least two.
+table06g_support_by_sample	pct_supported_covering	Percentage whose summit falls inside another sample's peak (the looser definition).
+table06g_support_by_sample	median_nearest_support_bp	Median distance to the closest supporting summit, over the supported peaks.
+table06h_support_sensitivity	_table_	The same support counted at several summit-to-summit radii, to show whether it depends on the radius.
+table06h_support_sensitivity	radius_bp	Summit-to-summit distance counted as the same locus.
+table06h_support_sensitivity	n_consensus_peaks	Consensus peaks at that radius.
+table06h_support_sensitivity	pct_peaks_with_support	Percentage of peaks with at least one supporting sample.
+table06h_support_sensitivity	pct_peaks_2_or_more	Percentage with at least two.
+table06h_support_sensitivity	median_support	Median number of supporting samples per peak.

@@ -409,6 +409,11 @@ tuning:
 regions:
   bin_size: 100000               # hotspot bins
   top_n: 50
+  # Consensus peaks (step 08): support is counted summit to summit, so it answers "is this position a peak in other
+  # samples", which the merged regions cannot -- a wide region may hold several different peaks. 150 bp is about half
+  # a fragment, the precision a summit has; consensus_sensitivity repeats the count at other radii as a check.
+  consensus_radius: 150
+  consensus_sensitivity: [50, 100, 150, 250, 500]
   input_peaks_dir: null          # optional dir of <control_id>_peaks.*Peak (see steps/optional_call_input_peaks.sh)
 
 # ---- Extra figures (step 22; written to <outdir>/extra/, not part of the report) ------------------

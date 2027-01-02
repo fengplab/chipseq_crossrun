@@ -15,7 +15,7 @@ sections:
   - title: "DNA physical properties of the motif sites"
     figures: [fig05a, fig05b]
   - title: "Recurrent regions and overlap between samples (Q4)"
-    figures: [fig06a, fig06b, fig06c, fig06d]
+    figures: [fig06a, fig06b, fig06c, fig06d, fig06e, fig06f, fig06g, fig06h]
   - title: "Relationships with sample metadata (Q5)"
     figures: [fig07a]
   - title: "Quality control: mappability and fragment sizes"
@@ -391,6 +391,51 @@ figures:
       - "Top bars: number of regions in each exact combination of groups (the combination is shown by the connected dots below)."
       - "Dot matrix: filled dots mark the groups in each combination."
       - "Left bars: total number of regions per group."
+    abbreviations:
+      UpSet: "set-intersection plot"
+
+  fig06e:
+    title: "How well each sample's peaks are supported by the other samples"
+    meaning: >
+      Support is counted at the peak's own summit: a peak is supported by another sample when that sample
+      has a summit within the configured radius of it. This is stricter than the merged regions above, where
+      a wide region can hold several different peaks from different samples. A sample whose peaks are mostly
+      unsupported either binds somewhere the others do not or is noisy; compare it with its QC metrics.
+    axes:
+      - "y-axis: sample (replicates are kept separate: reproducibility is a property of the individual library)."
+      - "x-axis: percentage of that sample's peaks in each support class."
+      - "Colour: how many other samples have a summit within the radius."
+
+  fig06f:
+    title: "Peak strength against how well the peak is supported"
+    meaning: >
+      Whether a peak's enrichment predicts that other samples call a peak at the same position. A rising
+      trend is the usual pattern. Strong peaks that nothing supports are worth checking against the
+      input-overlap flag before any of them is chosen for testing.
+    axes:
+      - "x-axis: number of other samples with a summit within the radius."
+      - "y-axis (log scale): MACS fold enrichment of the peak."
+      - "Boxes: median and interquartile range; points are outliers."
+
+  fig06g:
+    title: "Support as the radius changes"
+    meaning: >
+      The same support counted at several summit-to-summit radii. Support that only appears at the wider
+      radii is support for the locus rather than for the position, so a sequence chosen from it is less
+      certain to be the bound one.
+    axes:
+      - "x-axis: summit-to-summit distance counted as the same locus (bp)."
+      - "y-axis: percentage of peaks with at least one, and with at least two, supporting samples."
+
+  fig06h:
+    title: "Consensus peaks shared between groups of samples"
+    meaning: >
+      The same UpSet plot as above, but on consensus peaks (clusters of summits) rather than merged regions,
+      so an intersection means the groups have a peak at the same position, not merely in the same range.
+    axes:
+      - "Top bars: number of consensus peaks in each exact combination of groups."
+      - "Dot matrix: filled dots mark the groups in each combination."
+      - "Left bars: total number of consensus peaks per group."
     abbreviations:
       UpSet: "set-intersection plot"
 
