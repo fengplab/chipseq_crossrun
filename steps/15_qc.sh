@@ -101,9 +101,15 @@ export Q G CEN
 # One entry per distinct BAM path. Library IDs must be unique because each names its output file: the same
 # control is often present as a separate copy in several runs' results folders under an identical file name,
 # so a name shared by different paths is prefixed with the run ID (e.g. run03__THP1input_REP1).
-python3 - "$SAMPLES" > "$Q/insert/libraries.tsv" <<'PY'
+qc_report qc_metrics bam_file
+qc_samples qc_metrics sample_id | cut -f1 > "$Q/insert/qc_samples.txt"
+python3 - "$SAMPLES" "$Q/insert/qc_samples.txt" > "$Q/insert/libraries.tsv" <<'PY'
 import csv, os, re, sys
 rows = list(csv.DictReader(open(sys.argv[1]), delimiter="\t"))
+# only the samples this analysis uses (config qc_exclude.qc_metrics): a control library reached only by a
+# QC-fail sample is left out with it, so no QC figure is drawn from a failed sample's libraries
+allow = set(open(sys.argv[2]).read().split())
+rows = [r for r in rows if r["sample_id"] in allow]
 paths = {}
 for r in rows:
     for col in ("bam_file", "control_bam"):
@@ -132,7 +138,8 @@ awk -F'\t' '{print $1; print $2}' "$Q/insert/libraries.tsv" | xargs -n 2 -P "$TH
 if [[ ! -s "$Q/array_position.tsv" || "$Q/array_position.tsv" -ot "$WORK/peaks/peak_stats.tsv" ]]; then
     {
         printf "peak_id\tsummit\tarray_start\tarray_end\tclass\n"
-        cat "$WORK"/peaks/*.bed5 | awk 'BEGIN{OFS="\t"} {print $1, $5, $5 + 1, $4}' | sort -k1,1 -k2,2n \
+        cut -f1 <(qc_samples qc_metrics peaks_file) | sed "s#^#$WORK/peaks/#; s#\$#.bed5#" | tr '\n' '\0' \
+            | xargs -0 cat | awk 'BEGIN{OFS="\t"} {print $1, $5, $5 + 1, $4}' | sort -k1,1 -k2,2n \
             | isect_sorted -b "$CEN" -wa -wb -sorted -g "$G" \
             | awk 'BEGIN{OFS="\t"} {print $4, $2, $6, $7, $8}'
     } > "$Q/array_position.tsv.tmp" && mv "$Q/array_position.tsv.tmp" "$Q/array_position.tsv"
@@ -177,4 +184,4 @@ peak_shape_one() {
     log "peak strand/stacking: $s"
 }
 export -f peak_shape_one
-sample_col bam_file | awk -F'\t' '{print $1; print $2}' | xargs -n 2 -P "$THREADS" bash -c 'peak_shape_one "$@"' _
+qc_samples qc_metrics bam_file | awk -F'\t' '{print $1; print $2}' | xargs -n 2 -P "$THREADS" bash -c 'peak_shape_one "$@"' _

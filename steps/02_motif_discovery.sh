@@ -245,5 +245,6 @@ discover_sample() {
 export -f control_sequences discover_sample text_discovery streme_maxw
 export STREME_MAX_WIDTH
 genome_file >/dev/null
-cut -f1 <(sample_col peaks_file) | xargs -P "$THREADS" -I{} bash -c 'discover_sample "$@"' _ {}
+qc_report discovery peaks_file
+cut -f1 <(qc_samples discovery peaks_file) | xargs -P "$THREADS" -I{} bash -c 'discover_sample "$@"' _ {}
 python3 "$ROOT/bin/02_parse_xstreme.py" "$SAMPLES" "$OUTDIR" "$WORK/xstreme"

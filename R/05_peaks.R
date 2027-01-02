@@ -54,6 +54,12 @@ front <- setdiff(names(summ), c("pct_genome_covered", "top_chrom", "pct_top_chro
 i <- match("bp_covered", front)
 setcolorder(summ, c(front[seq_len(i)], "pct_genome_covered", front[-seq_len(i)], "top_chrom", "pct_top_chrom"))
 summ <- summ[match(s_levels, sample_id)]
+## QC-fail samples are kept here on purpose: the sample overview is where a failure is seen. They carry the flag
+## so nothing in this table is mistaken for a sample that passed.
+if ("qc_pass" %in% names(S)) {
+  summ[, qc_pass := S$qc_pass[match(sample_id, S$sample_id)]]
+  setcolorder(summ, c("sample_id", "qc_pass"))
+}
 wt(summ, cfg, "table01a_peak_summary")
 
 ## ---------------- table01b: peaks per chromosome ----------------
@@ -79,7 +85,11 @@ wt(out_pc, cfg, "table01b_peaks_by_chromosome")
 
 ## ---------------- figures ----------------
 ns <- length(s_levels)
-lab_s <- function(x) short_id(x)
+## QC-fail samples stay in these figures and are marked, so they are never read as passing samples
+QC_FAIL <- if ("qc_pass" %in% names(S)) S$sample_id[S$qc_pass == "fail"] else character()
+lab_s <- function(x) paste0(short_id(x), ifelse(x %in% QC_FAIL, " (QC fail)", ""))
+if (length(QC_FAIL)) msg(sprintf("sample overview: %d of %d samples are QC fail and are shown marked (%s)",
+                                 length(QC_FAIL), nrow(S), paste(QC_FAIL, collapse = ", ")))
 fill_scale <- if (!is.null(grp)) list(scale_fill_brewer(palette = "Set2", name = gv)) else list()
 fill_aes <- if (!is.null(grp)) aes(fill = group) else aes()
 

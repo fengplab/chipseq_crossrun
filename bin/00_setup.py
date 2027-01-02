@@ -249,6 +249,29 @@ def main():
     for c in REQUIRED_COLS:
         if c not in cols:
             die(f"manifest lacks required column '{c}'")
+    # qc_pass: pass / fail, with the usual spellings accepted. Absent column or empty cell = pass, so a manifest
+    # written before this existed behaves exactly as it did.
+    YES = {"pass", "passed", "y", "yes", "true", "t", "1", "ok", ""}
+    NO = {"fail", "failed", "n", "no", "false", "f", "0"}
+    if "qc_pass" in cols:
+        for r in rows:
+            v = (r.get("qc_pass") or "").strip().lower()
+            if v in YES:
+                r["qc_pass"] = "pass"
+            elif v in NO:
+                r["qc_pass"] = "fail"
+            else:
+                die(f"{r['sample_id']}: qc_pass is '{r['qc_pass']}'; expected pass or fail")
+    else:
+        for r in rows:
+            r["qc_pass"] = "pass"
+    n_fail = sum(1 for r in rows if r["qc_pass"] == "fail")
+    if n_fail:
+        warn(f"{n_fail} of {len(rows)} samples are qc_pass: fail and are left out of the analyses in "
+             f"config qc_exclude: {', '.join(sorted(r['sample_id'] for r in rows if r['qc_pass'] == 'fail'))}")
+    elif "qc_pass" not in cols:
+        warn("the manifest has no qc_pass column: every sample is treated as a QC pass")
+
     ids = [r["sample_id"] for r in rows]
     dups = {i for i in ids if ids.count(i) > 1}
     if dups:
@@ -463,6 +486,17 @@ def main():
         f = _asset(cfg, key, default_name)
         if f and not os.path.isfile(f):
             die(f"{key} not found: {f} (set it to '' to classify without it)")
+    QC_ANALYSES = ("discovery", "family_cooccupancy", "module_clustering", "enrichment", "regions",
+                   "dna_physics", "qc_metrics", "binding_models", "similarity_inference")
+    qx = cfg.get("qc_exclude") or {}
+    if not isinstance(qx, dict):
+        die("qc_exclude must be a mapping of analysis -> true/false")
+    for k, v in qx.items():
+        if k not in QC_ANALYSES:
+            die(f"qc_exclude: unknown analysis '{k}'; expected one of {', '.join(QC_ANALYSES)}")
+        if not isinstance(v, bool):
+            die(f"qc_exclude.{k} must be true or false")
+
     rep_cfg = cfg.get("repeats") or {}
     if not isinstance(rep_cfg.get("secondary_classes", True), bool):
         die("repeats.secondary_classes must be true or false")
@@ -593,6 +627,8 @@ def main():
         "OUTDIR": outdir,
         "WORK": work,
         "SAMPLES": os.path.join(work, "samples.tsv"),
+        # analyses that leave QC-fail samples out, for lib.sh qc_excluded / qc_samples
+        "QC_EXCLUDE": " ".join(a for a in QC_ANALYSES if (cfg.get("qc_exclude") or {}).get(a, True)),
         "THREADS": cfg.get("threads", 4),
         "GENOME_FASTA": os.path.abspath(cfg["genome_fasta"]),
         "CHROM_SIZES": os.path.abspath(cfg["chrom_sizes"]),

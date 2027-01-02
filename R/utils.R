@@ -107,6 +107,26 @@ replicate_mean <- function(x, samples, value = "pct", group = "lab") {
   out[, (value) := v / n][, v := NULL]
   setcolorder(out, c("condition", group, value, "n"))[]
 }
+
+## QC-fail samples (manifest qc_pass) are left out of the analyses named in config qc_exclude; see the README.
+## An analysis absent from the config excludes them (the default for every analysis listed there).
+qc_excluded <- function(cfg, analysis) isTRUE((cfg$qc_exclude %||% list())[[analysis]] %||% TRUE)
+
+## The rows of `s` this analysis should use, with one line saying how many went in and which were left out.
+## A samples table without a qc_pass column (an older run) is returned unchanged.
+qc_samples <- function(cfg, s, analysis) {
+  if (!"qc_pass" %in% names(s)) return(s)
+  if (!qc_excluded(cfg, analysis)) {
+    msg(sprintf("%s: all %d samples (config qc_exclude.%s is false, so QC-fail samples are included)",
+                analysis, nrow(s), analysis))
+    return(s)
+  }
+  bad <- s$sample_id[s$qc_pass == "fail"]
+  out <- s[s$qc_pass != "fail"]
+  msg(sprintf("%s: %d of %d samples; %d QC-fail left out%s", analysis, nrow(out), nrow(s), length(bad),
+              if (length(bad)) paste0(" (", paste(bad, collapse = ", "), ")") else ""))
+  out
+}
 ## rough printed width of text, inches (Helvetica/Arial: about 0.55 em per character)
 text_in <- function(x, pt) {
   x <- as.character(x); x[is.na(x)] <- "NA"                # missing values print as "NA"; nchar(NA) would be NA

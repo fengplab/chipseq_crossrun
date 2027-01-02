@@ -110,7 +110,10 @@ if (nrow(sea)) {
   ## full sample ids: short_id() drops _REP<n>, which put both replicates of a condition on the same x position,
   ## so their points overplotted and one replicate's size and colour hid the other. A SEA q-value is per sample and
   ## is not meaningful averaged, so the replicates stay separate here.
-  dd[, sample := factor(sample_id, levels = unique(so$sample_id))]
+  ## QC-fail samples are kept as well -- their known-motif enrichment is still a per-sample report -- and marked.
+  qf <- if ("qc_pass" %in% names(S)) S$sample_id[S$qc_pass == "fail"] else character()
+  lab <- function(x) paste0(x, ifelse(x %in% qf, " (QC fail)", ""))
+  dd[, sample := factor(lab(sample_id), levels = unique(lab(so$sample_id)))]
   pd <- ggplot(dd, aes(sample, label)) +
     geom_point(aes(size = pmin(-log10(qvalue), 50), colour = log2(enr_ratio))) +
     geom_point(data = dd[denovo_match == TRUE], aes(size = pmin(-log10(qvalue), 50)), shape = 21, colour = "black", stroke = 0.8, fill = NA) +

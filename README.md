@@ -519,6 +519,38 @@ python3 bin/make_igv_session.py --out igv/HSV_24h --crossrun-config config_human
 ```
 With `--crossrun-config`, the FASTA, bigBeds, BAM, peaks and the bundle's alias table come from the run; explicit options override them. A GTF that is already bgzipped and indexed (`.tbi` or `.csi` beside it) is used as-is, and its chromosome names are read from the index; the script warns if the index is older than the GTF. Otherwise the script writes a sorted, bgzipped, tabix-indexed copy so IGV loads it quickly (`--no-index-gtf` uses the GTF as given). The two large derived files are written once, beside the originals, and reused by every later session, so all sessions reference one central copy: `chr_<fasta name>` plus `.fai` next to the FASTA (with `--resolve chr-fasta`), and `sorted_<gtf name>.gz` plus `.tbi` next to the GTF. Only the file-name prefix changes, because IGV chooses the format from the extension; a GTF must therefore end in `.gtf`, `.gff` or `.gff3` (optionally `.gz`), and the script warns otherwise. A derived file is rebuilt when its original is newer. `--shared-dir DIR` puts both in another folder; if the original's folder is not writable and no `--shared-dir` is given, the copy goes into the session folder with a warning. Copies that earlier versions wrote into a session folder (`genome.chr.fa`, `<name>.gtf.sorted.gz`, `<name>.sorted.gtf.gz`) are moved to the central location on the next run for that folder; sessions in other folders that pointed at them need regenerating. `--rewrite-prefix OLD=NEW` (repeatable) rewrites paths in the session for a computer that mounts the files elsewhere, e.g. `--rewrite-prefix /home/bradlem9/isilon=/Volumes/fengplab`. Files are still read through their local paths for the notation check. Matching is by whole folder name, and trailing slashes don't matter. Any session path that matches no prefix is listed as a warning, since IGV on the other computer won't find it. Put `--out` somewhere the other computer can see, because the session, `genome.json` and the alias file are written there; the FASTA and GTF folders must be visible there too. Open the result in IGV Desktop (2.11 or later) with File > Open Session.
 
+## Sample QC (`qc_pass`)
+
+An optional `qc_pass` column in the manifest marks each sample `pass` or `fail` (`y/n`, `true/false`, `1/0`,
+`PASS/FAIL` are accepted and normalised; an absent column or an empty cell is a pass, so older manifests behave
+exactly as before). The pipeline does not decide pass or fail: that judgement is made outside it and recorded in
+the column. Write the gates used for the run into `qc_criteria` in the config, which the report reproduces in its
+Sample QC section, and keep it in step with the column.
+
+`qc_exclude` in the config lists the analyses that leave the failures out. Each defaults to true:
+
+| Setting | Step | Why |
+| - | - | - |
+| `discovery` | 02 | a failed sample contributes no discovered motif. Step 04's Tomtom families are then clean without filtering, because none of their motifs exists |
+| `family_cooccupancy` | 04 stage 2 | only runs with `motifs.family_cooccupancy_mode: merge` |
+| `module_clustering` | 05 | the evidence that groups families into modules |
+| `enrichment` | 06 | so also steps 10 and 14, which read its tables |
+| `regions` | 08 | the consensus regions every other sample is then scored against (so also step 13) |
+| `dna_physics` | 12 | the in-peak / out-of-peak split |
+| `qc_metrics` | 15 | so also step 16; a control library reached only by a failed sample goes with it |
+| `binding_models` | 18 | the design, so the Level 1-3 fits of steps 19 and 20 |
+| `similarity_inference` | 21 | the PERMANOVA and ICC only |
+
+Failures are **kept**, by design and not configurably, in: the motif scans and motif-site prevalence of step 05
+(a failed sample still reports where motif sites are); the sample overview of section 1, where the failures are
+meant to be visible; the known-motif enrichment of section 4; and the similarity heatmap, where an outlying sample
+is informative. In the figures of sections 1 and 4 they are labelled `(QC fail)`, and `table01a_peak_summary`
+carries the flag for every sample.
+
+Every step that excludes them logs how many samples it used and which it left out, `table09a_design_samples`
+records the reason per sample for the binding models, and the report's Sample QC section lists the failures, the
+criteria and both exclusion lists. Nothing is dropped without a record of why.
+
 ## Clearing stale results (`bin/clean_outputs.py`)
 
 A rerun reuses whatever is already in `work/`, and most steps decide that by looking for their output file, so
@@ -911,6 +943,9 @@ frame-shifted copies of one motif, two neighbouring pieces of a tandem repeat, a
 real MEME Suite `tomtom`/`fimo`. `bash tests/test_oligo_activation.sh [dir]` tests `extra/oligo_activation/` on synthetic plates and oligos
 with a planted motif effect. It needs the real MEME Suite `fimo` (crossrun environment), not the stubs.
 
+`bash tests/test_qc_pass_fail.sh [dir]` checks the QC flag end to end: the column's normalisation, the policy's
+validation, the lib.sh and R helpers, that every step which should exclude does and that step 05's scans still
+cover every sample, and the report's Sample QC section.
 `bash tests/test_clean_outputs.sh [dir]` checks `bin/clean_outputs.py` on a fake output tree: the step map, that a
 dry run changes nothing, that a cache inside a deleted directory survives, and that an outdir pointing at a
 checkout or a path resolving outside it is refused.

@@ -103,6 +103,53 @@ table.dict th { background: #f0efec; } table.dict td.col { font-family: Menlo, C
 """
 
 
+QC_ANALYSES = [
+    ("discovery", "motif discovery (step 02), so also the Tomtom families of step 04"),
+    ("family_cooccupancy", "the co-occupancy merge of step 04 (only with family_cooccupancy_mode: merge)"),
+    ("module_clustering", "the evidence that groups motif families into modules (step 05)"),
+    ("enrichment", "repeat and CenSat enrichment (step 06), so also its tables and figures in sections 3 and 7"),
+    ("regions", "the consensus regions every sample is scored against (step 08), so also section 6"),
+    ("dna_physics", "DNA physical properties (step 12), section 5"),
+    ("qc_metrics", "the QC metrics themselves (step 15), section 8"),
+    ("binding_models", "the binding models (step 18's design, so the Level 1-3 fits), section 9"),
+    ("similarity_inference", "the PERMANOVA and ICC of the similarity analysis (the heatmap keeps every sample)"),
+]
+QC_KEPT = [
+    "the motif scans and motif-site prevalence of step 05: a failed sample still reports where motif sites are",
+    "the sample overview of section 1, where the failures are meant to be visible (marked 'QC fail')",
+    "the known-motif enrichment of section 4 (marked 'QC fail'), which is a per-sample report",
+    "the similarity heatmap of section 9, where an outlying sample is informative",
+]
+
+
+def qc_section_html(samples, cfg):
+    """Sample QC: the criteria for this run, which samples failed, and what each analysis did with them."""
+    if not samples or "qc_pass" not in samples[0]:
+        return ""
+    fail = [s["sample_id"] for s in samples if (s.get("qc_pass") or "").lower() == "fail"]
+    crit = " ".join(str(cfg.get("qc_criteria") or "").split())
+    qx = cfg.get("qc_exclude") or {}
+    out = [f"<h2 id='sampleqc'>Sample QC</h2><p>{len(samples) - len(fail)} of {len(samples)} samples passed QC"
+           + (f"; {len(fail)} failed: " + ", ".join(f"<code>{esc(i)}</code>" for i in sorted(fail)) if fail
+              else " and none failed") + ".</p>"]
+    if crit:
+        out.append(f"<div class='note'><b>How pass and fail were decided.</b> {esc(crit)}</div>")
+    if fail:
+        ex = [d for a, d in QC_ANALYSES if qx.get(a, True)]
+        inc = [d for a, d in QC_ANALYSES if not qx.get(a, True)]
+        out.append("<p>The failed samples were left out of:</p><ul>"
+                   + "".join(f"<li>{esc(d)}</li>" for d in ex) + "</ul>")
+        if inc:
+            out.append("<p>They were <b>kept</b> in these, which config <code>qc_exclude</code> switched off:</p><ul>"
+                       + "".join(f"<li>{esc(d)}</li>" for d in inc) + "</ul>")
+        out.append("<p>They were kept, by design, in:</p><ul>"
+                   + "".join(f"<li>{esc(d)}</li>" for d in QC_KEPT) + "</ul>")
+        out.append("<p>Every step that excluded them logged how many samples it used and which it left out; "
+                   "<code>tables/table09a_design_samples.tsv</code> records the reason per sample for the binding "
+                   "models, and <code>tables/table01a_peak_summary.tsv</code> carries the flag for every sample.</p>")
+    return "".join(out)
+
+
 def main():
     cfg_path = sys.argv[1]
     cfg = yaml.safe_load(open(cfg_path))
@@ -136,6 +183,8 @@ def main():
                  f"{esc(str((cfg.get('bins') or {}).get('size') or (cfg.get('bins') or {}).get('tuning_record') or 'not set'))}. Figures and tables are numbered by report section (Figure 3d and table03d_* belong to section 3), matching the file names; optional figures that were not "
                  "produced in this run are skipped. Tables are not included here; see the <code>tables/</code> folder and the "
                  "data dictionary at the end.</div>")
+
+    parts.append(qc_section_html(samples, cfg))
 
     # ---------------- figures ----------------
     toc, body, fig_no, n_figs = [], [], 0, 0

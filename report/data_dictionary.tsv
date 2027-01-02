@@ -808,3 +808,5 @@ table08i_insert_median_shift_pooled	median_insert_ip	Median insert size of the p
 table08i_insert_median_shift_pooled	n_fragments_control	Fragments in this class over the pooled control libraries.
 table08i_insert_median_shift_pooled	median_insert_control	Median insert size of the pooled control fragments in this class, bp.
 table08i_insert_median_shift_pooled	shift	median_insert_ip minus median_insert_control, bp. Positive means the IP's fragments in this class are longer than the control's.
+*	qc_pass	Whether the sample passed QC (pass / fail), from the manifest's qc_pass column. Failed samples are left out of the analyses listed in the config's qc_exclude and kept in the rest; the report's Sample QC section says which, and the criteria used for the run.
+table09a_design_samples	reason	Why a sample is not in the binding models: no IP BAM, no control BAM, QC fail (manifest qc_pass, when qc_exclude.binding_models is on), or a combination. Empty when the sample is included.

@@ -24,9 +24,17 @@ mkdir -p "$D"
 bash "$ROOT/bin/genome_fimo.sh" "$1"
 [[ -s "$WORK/annot/censat.class.bed" ]] || { log "ERROR: $WORK/annot/censat.class.bed missing (step 01)"; exit 1; }
 [[ -s "$GENOME_FASTA.fai" ]] || { log "ERROR: $GENOME_FASTA.fai missing (samtools faidx)"; exit 1; }
+## Peak files of the samples this analysis uses, named one by one rather than globbed, so a QC-fail sample's
+## peaks do not enter the in-peak / out-of-peak split (config qc_exclude.dna_physics).
+qc_report dna_physics peaks_file
 peak_files=()
-for f in "$WORK"/peaks/*.bed5; do [[ -s "$f" ]] && peak_files+=("$f"); done
+while read -r s _; do
+    f="$WORK/peaks/$s.bed5"
+    if [[ -s "$f" ]]; then peak_files+=("$f"); fi
+done < <(qc_samples dna_physics peaks_file)
 (( ${#peak_files[@]} )) || { log "ERROR: no peak files in $WORK/peaks (step 01)"; exit 1; }
+mkdir -p "$D"
+printf '%s\n' "${peak_files[@]}" > "$D/peak_files.txt"   # dp_one runs in a subshell and bash cannot export an array
 settings="$DP_MAX_SITES;$DP_CANDIDATE_FACTOR;$DP_GC_BIN;$DP_WINDOW;$DP_CONTEXT;$DP_BLOCK;$DP_SEED;$DP_NUCLEOSOME;$DP_NUC_MAX;$HOST_EXCLUDE"
 common="$(cat "${peak_files[@]}" "$WORK/annot/censat.class.bed" "$WORK/annot/genome.sizes" "$ROOT/bin/dna_physics_sites.py" \
           "$ROOT/R/dna_physics_features.R" "$ROOT/R/dna_physics_lib.R" | md5sum | cut -c1-12)"
@@ -34,7 +42,9 @@ export D ROOT WORK GENOME_FASTA HOST_EXCLUDE settings common DP_MAX_SITES DP_CAN
        DP_CONTEXT DP_BLOCK DP_SEED DP_NUCLEOSOME DP_NUC_MAX
 dp_one() {
     set -euo pipefail
-    local fam="$1" key="$2" pre="$D/$1" st
+    local fam="$1" key="$2" pre="$D/$1" st pk
+    mapfile -t pk < "$D/peak_files.txt"        # the QC-filtered peak files (an array cannot be exported)
+    (( ${#pk[@]} )) || { log "ERROR: $D/peak_files.txt is empty"; return 1; }
     st="$key;$settings;$common"
     if [[ -s "$pre.features.tsv" && -f "$pre.stamp" && "$(cat "$pre.stamp")" == "$st" ]]; then
         log "dna_physics: $fam reused"; return 0
@@ -43,7 +53,7 @@ dp_one() {
     # shellcheck disable=SC2086
     python3 "$ROOT/bin/dna_physics_sites.py" --family "$fam" --fimo "$WORK/bins/fimo/$fam.$key.tsv.gz" \
         --fasta "$GENOME_FASTA" --sizes "$WORK/annot/genome.sizes" --alias "$WORK/annot/chrom_alias.tsv" \
-        --exclude $HOST_EXCLUDE --peaks "$WORK"/peaks/*.bed5 --censat "$WORK/annot/censat.class.bed" \
+        --exclude $HOST_EXCLUDE --peaks "${pk[@]}" --censat "$WORK/annot/censat.class.bed" \
         --max-sites "$DP_MAX_SITES" --candidate-factor "$DP_CANDIDATE_FACTOR" --gc-bin "$DP_GC_BIN" \
         --window "$DP_WINDOW" --context "$DP_CONTEXT" --block "$DP_BLOCK" --seed "$DP_SEED" --out "$pre"
     Rscript "$ROOT/R/dna_physics_features.R" "$pre" "$DP_NUCLEOSOME" "$DP_NUC_MAX" "$DP_SEED"

@@ -3,7 +3,34 @@
 # All paths may be absolute or relative to the directory you launch run_all.sh from.
 # ---------------------------------------------------------------------------------------------
 
-manifest: manifest.tsv          # one row per IP sample (see manifest_template.tsv)
+manifest: manifest.tsv
+# Samples the manifest marks qc_pass: fail are left out of the analyses listed here, and kept in the rest. The
+# column is optional: without it every sample counts as a pass. Values are pass / fail (y/n, true/false, 1/0 and
+# PASS/FAIL are accepted and normalised). Every step below logs how many samples it used and how many it left out,
+# and the report lists the failures and where each was excluded.
+# Not listed, and deliberately not excluded: the motif scans and the motif-site prevalence of step 05 (a failed
+# sample still reports where motif sites are), the sample overview of step 09 (that is where the failures are seen),
+# the known-motif SEA of step 11, and the similarity heatmap of step 21 (only its PERMANOVA and ICC exclude them).
+# How pass and fail were decided for THIS run, reproduced in the report's Sample QC section. The pipeline does not
+# apply these gates: the decision is made outside it and recorded in the manifest's qc_pass column, so this text is
+# the record of what the column means. Edit it whenever the gates change.
+qc_criteria: >
+  Samples were determined to be QC PASS or QC FAIL based on three factors: host genome alignment rate, ratio of IP
+  to Input, and number of total usable fragments. The gates chosen for this particular run are a minimum of 60%
+  alignment rate to the human genome based on an initial screening of 100,000 reads. Samples must also have less
+  than twice the number of total usable fragments than their input to be QC PASS. They must also have >10M usable
+  fragments.
+qc_exclude:
+  discovery: true            # step 02: no QC-fail sample contributes a discovered motif. Step 04's Tomtom families
+                             #   are then clean without filtering, since none of their motifs exists
+  family_cooccupancy: true   # step 04 stage 2, only with motifs.family_cooccupancy_mode: merge
+  module_clustering: true    # step 05: the module evidence that groups families into modules
+  enrichment: true           # step 06 repeat / CenSat enrichment, so also steps 10 and 14, which read its tables
+  regions: true              # step 08: the consensus regions every sample is then scored against (so also step 13)
+  dna_physics: true          # step 12
+  qc_metrics: true           # step 15, so also step 16
+  binding_models: true       # step 18's design, so also the Level 1-3 fits of steps 19 and 20
+  similarity_inference: true # step 21: the PERMANOVA and ICC only; every sample stays in the heatmap          # one row per IP sample (see manifest_template.tsv)
 outdir: crossrun_out            # everything is written here (work/, tables/, figures/)
 threads: 8
 
