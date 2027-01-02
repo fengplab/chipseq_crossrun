@@ -107,9 +107,11 @@ if (nrow(sea)) {
   ordv <- intersect(c(unlist(cfg$categorical_covariates), cfg$time_var), names(S))
   so <- S[sample_id %in% dd$sample_id]
   if (length(ordv)) setorderv(so, ordv)
-  ## QC-fail samples are kept here (their known-motif enrichment is still a per-sample report) and marked.
+  ## full sample ids: short_id() drops _REP<n>, which put both replicates of a condition on the same x position,
+  ## so their points overplotted and one replicate's size and colour hid the other. A SEA q-value is per sample and
+  ## is not meaningful averaged, so the replicates stay separate here.
+  ## QC-fail samples are kept as well -- their known-motif enrichment is still a per-sample report -- and marked.
   qf <- if ("qc_pass" %in% names(S)) S$sample_id[S$qc_pass == "fail"] else character()
-  ## full sample ids: short_id() drops _REP<n>, which put both replicates of a condition at the same x position
   lab <- function(x) paste0(x, ifelse(x %in% qf, " (QC fail)", ""))
   dd[, sample := factor(lab(sample_id), levels = unique(lab(so$sample_id)))]
   pd <- ggplot(dd, aes(sample, label)) +

@@ -289,7 +289,7 @@ figures:
       homology: a match means the peaks contain sequences resembling that protein's binding site.
     axes:
       - "Rows: known motifs (protein name and database ID), up to the top 20 ranked by number of samples with enrichment."
-      - "Columns: samples, ordered by metadata."
+      - "Columns: samples, ordered by metadata. Replicates are shown separately, as a SEA q-value is per sample."
       - "Dot size: -log10 SEA q-value (larger = more significant)."
       - "Dot colour: log2 enrichment ratio (fraction of peaks with the motif / fraction of control sequences)."
       - "Black ring: a de novo motif from that sample matches the known motif (Tomtom E-value below the threshold)."
@@ -489,15 +489,19 @@ figures:
   fig08d:
     title: "Median insert-size shift between IP and control"
     meaning: >
-      For each IP sample and CenSat class, the median IP fragment length minus the median fragment length of its
-      control in the same class. The full distributions, one figure per sample, are in extra/insert_sizes/ (not part
-      of this report). Consistent blue (IP shorter)
-      or red (IP longer) across samples in a class points to a class-specific fragment-size signature of the
+      For each condition and CenSat class, the median IP fragment length minus the median fragment length of its
+      control in the same class. A condition's replicates are pooled: their IP fragments form one distribution and
+      their control fragments another, and each median is taken from the pooled distribution rather than being
+      averaged over replicates, because the median of a pool is not a function of the per-library medians. Control
+      libraries are deduplicated first, since replicates of a condition usually share one. The full distributions,
+      one figure per library, are in extra/insert_sizes/ (not part of this report). Consistent blue (IP shorter)
+      or red (IP longer) across conditions in a class points to a class-specific fragment-size signature of the
       pull-down.
     axes:
-      - "x-axis: IP samples."
+      - "x-axis: conditions (sample id without its _REP<n> suffix), with the replicates pooled."
       - "y-axis: CenSat classes (and outside CenSat), ordered by number of IP fragments."
-      - "Colour and number: median IP insert size minus median control insert size (bp); blank where either library has fewer than 50 fragments."
+      - "Colour and number: median IP insert size minus median control insert size (bp); blank where either side has fewer than 50 pooled fragments."
+      - "The pooled values, the replicate and control counts: tables/table08i_insert_median_shift_pooled.tsv. Per-library medians: tables/table08f_insert_size_stats.tsv."
 
   fig08e:
     title: "Strand balance and read stacking in peaks"
@@ -600,7 +604,7 @@ figures:
       samples' ceilings (split-half reliability of each sample, stepped up to full depth), separately for CenSat bins and
       all other bins. A scaled similarity near 1 means two samples agree as well as each agrees with itself.
     axes:
-      - "Rows and columns: samples. Colour: scaled similarity. Colour bars: sample metadata."
+      - "Rows and columns: samples, replicates included separately, since the matrix is pairwise between samples. Colour: scaled similarity. Colour bars: sample metadata."
 
   fig09g:
     title: "Similarity of binding explained by each condition"

@@ -115,8 +115,11 @@ wt(r4(pairs), cfg, "table09l_models_similarity_pairs"); wt(r4(ceil), cfg, "table
 if (length(perm)) wt(r4(perm), cfg, "table09n_models_similarity_permanova")
 if (length(icc)) wt(r4(icc), cfg, "table09o_models_similarity_icc")
 for (g in names(mats)) {
-  S <- mats[[g]]; sg <- used[[g]]; dimnames(S) <- list(short_id(sg), short_id(sg))
-  ann <- sample_annotation(cfg, meta[match(sg, sample_id)], sg); rownames(ann) <- short_id(sg)
+  ## full sample ids: the matrix is pairwise between samples, and short_id() drops _REP<n>, which gave duplicate
+  ## dimnames and, on the annotation frame, an outright error ("duplicate 'row.names' are not allowed") as soon as
+  ## a group held two replicates of one condition.
+  S <- mats[[g]]; sg <- used[[g]]; dimnames(S) <- list(sg, sg)
+  ann <- sample_annotation(cfg, meta[match(sg, sample_id)], sg); rownames(ann) <- sg
   w <- max(6, 3 + 0.3 * length(sg) + text_in(rownames(S), 8)); h <- max(5, 2 + 0.3 * length(sg) + text_in(rownames(S), 8))
   save_pheatmap(function() pheatmap(S, annotation_col = ann, fontsize = 8, color = colorRampPalette(c("#f7f7f7", "#2a78d6", "#0c447c"))(50),
                                     main = sprintf("Scaled similarity of binding, %s bins", if (g == "censat") "CenSat" else "other"),

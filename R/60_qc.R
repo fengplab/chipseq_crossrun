@@ -270,21 +270,44 @@ if (!is.null(libs) && nrow(libs)) {
     if (length(se)) msg("single-end libraries (no insert sizes): ", paste(se, collapse = ", "))
     if (length(no_ctl)) msg("no paired-end control for: ", paste(no_ctl, collapse = ", "))
 
-    ## summary: median IP insert minus median control insert, per class and sample
-    med <- stt[, .(library_id, class, class_name, median_insert, n_fragments)]
-    sh <- merge(pairs, med, by.x = "ip", by.y = "library_id", allow.cartesian = TRUE)
-    sh <- merge(sh, med[, .(ctl = library_id, class, median_ctl = median_insert, n_ctl = n_fragments)], by = c("ctl", "class"))
-    sh <- sh[n_fragments >= 50 & n_ctl >= 50]
+    ## Summary: median IP insert minus median control insert, per class and CONDITION, with a condition's
+    ## replicates POOLED -- its IP libraries' fragments form one distribution and its control libraries' another,
+    ## and each median is taken from the pooled distribution. Computed from the per-class histograms in `ins`
+    ## (class x insert_size x n) rather than from the per-library medians in table08f, because the median of a
+    ## pooled distribution is not the mean, or any other function, of the per-library medians.
+    ## The control side is deduplicated first: replicates of a condition usually share one control library, and
+    ## adding it once per replicate would count the same fragments twice.
+    ## Before this, the tile mapped x = short_id(sample_id) over per-sample rows, so two replicates occupied one
+    ## cell and the second was simply drawn over the first, with their numbers overprinted.
+    wmed <- function(size, n) { o <- order(size); cw <- cumsum(n[o]) / sum(n); size[o][which(cw >= .5)[1]] }
+    cond <- pairs[, .(condition = short_id(sample_id), ip, ctl)]
+    pool <- function(lib) merge(lib, ins, by = "library_id", allow.cartesian = TRUE)[
+      , .(med = wmed(insert_size, n), n_frag = sum(n)), by = .(condition, class, class_name)]
+    sh <- merge(pool(unique(cond[, .(condition, library_id = ip)])),
+                pool(unique(cond[!is.na(ctl), .(condition, library_id = ctl)]))[
+                  , .(condition, class, med_ctl = med, n_ctl = n_frag)], by = c("condition", "class"))
+    sh <- merge(sh, cond[, .(n_replicates = uniqueN(ip), n_controls = uniqueN(ctl[!is.na(ctl)])), by = condition],
+                by = "condition")
+    sh <- sh[n_frag >= 50 & n_ctl >= 50]
     if (nrow(sh)) {
-      sh[, shift := median_insert - median_ctl]
-      cl_order <- sh[, .(t = sum(n_fragments)), by = class_name][order(t), class_name]
-      p5 <- ggplot(sh, aes(short_id(sample_id), factor(class_name, levels = cl_order), fill = shift)) + geom_tile(colour = "white") +
+      sh[, shift := med - med_ctl]
+      setorder(sh, condition, class)
+      wt(sh[, .(condition, class, class_name, n_replicates, n_controls, n_fragments_ip = n_frag,
+                median_insert_ip = med, n_fragments_control = n_ctl, median_insert_control = med_ctl, shift)],
+         cfg, "table08i_insert_median_shift_pooled")
+      cl_order <- sh[, .(t = sum(n_frag)), by = class_name][order(t), class_name]
+      p5 <- ggplot(sh, aes(condition, factor(class_name, levels = cl_order), fill = shift)) + geom_tile(colour = "white") +
         geom_text(aes(label = round(shift)), size = 2.4) +
         scale_fill_gradient2(low = "#2a78d6", mid = "#f7f6f2", high = "#e34948", name = "IP - control\nmedian (bp)") +
         labs(x = NULL, y = NULL, title = "Median insert size, IP minus control, by CenSat class") +
         theme_x(9) + theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "right")
-      save_plot(p5, cfg, "fig08d_insert_median_shift", max(9, 4 + 0.35 * uniqueN(sh$sample_id)), 2.5 + 0.35 * length(cl_order))
-      fig_note(cfg, "fig08d_insert_median_shift", "Cells with fewer than 50 fragments in either library are left blank.")
+      save_plot(p5, cfg, "fig08d_insert_median_shift", max(9, 4 + 0.35 * uniqueN(sh$condition)), 2.5 + 0.35 * length(cl_order))
+      mr <- unique(sh[n_replicates > 1, .(condition, n_replicates)])[order(-n_replicates, condition)]
+      fig_note(cfg, "fig08d_insert_median_shift", sprintf(
+        "One column per condition: the fragments of its replicates are pooled and each median taken from the pooled distribution (not averaged over replicates), the control libraries deduplicated first because replicates usually share one. %s Cells with fewer than 50 pooled fragments on either side are left blank. Per-library medians: tables/table08f_insert_size_stats.tsv; the pooled values in this figure: tables/table08i_insert_median_shift_pooled.tsv.",
+        if (nrow(mr)) paste0("Pooled over more than one replicate: ",
+                             paste(sprintf("%s (n=%d)", mr$condition, mr$n_replicates), collapse = ", "), ".")
+        else "Every condition here has a single replicate."))
     }
   }
 }
