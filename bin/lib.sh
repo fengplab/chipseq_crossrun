@@ -9,9 +9,32 @@ log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 # Print "<sample_id>\t<value of column>" for every sample whose column is non-empty.
 # Usage: sample_col peaks_file
 sample_col() {
-    awk -v col="$1" 'BEGIN{FS=OFS="\t"}
+    # sample_col <column> [qc]: sample_id and that column for every sample with a value in it.
+    # With "qc", samples the manifest marks qc_pass: fail are left out (no qc_pass column = every sample passes).
+    awk -v col="$1" -v only="${2:-}" 'BEGIN{FS=OFS="\t"}
         NR==1 { for (i=1;i<=NF;i++) h[$i]=i; if (!(col in h)) exit 1; next }
-        $h[col] != "" { print $h["sample_id"], $h[col] }' "$SAMPLES"
+        $h[col] != "" { if (only == "qc" && ("qc_pass" in h) && $h["qc_pass"] == "fail") next
+                        print $h["sample_id"], $h[col] }' "$SAMPLES"
+}
+
+## QC-fail samples (manifest qc_pass) are left out of the analyses named in config qc_exclude, exported as
+## QC_EXCLUDE by bin/00_setup.py. Every step that can exclude them asks these three rather than deciding itself.
+qc_excluded() {   # qc_excluded <analysis>: true when this analysis leaves QC-fail samples out
+    case " ${QC_EXCLUDE:-} " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
+qc_samples() {    # qc_samples <analysis> <column>: the rows this analysis should use
+    if qc_excluded "$1"; then sample_col "$2" qc; else sample_col "$2"; fi
+}
+qc_report() {     # qc_report <analysis> <column>: one line saying how many samples went in and which were left out
+    local a="$1" col="$2" all n left
+    all=$(sample_col "$col" | wc -l)
+    if qc_excluded "$a"; then
+        n=$(sample_col "$col" qc | wc -l)
+        left=$(comm -23 <(sample_col "$col" | cut -f1 | sort) <(sample_col "$col" qc | cut -f1 | sort) | paste -sd, -)
+        log "$a: $n of $all samples; $(( all - n )) QC-fail left out${left:+ ($left)}"
+    else
+        log "$a: all $all samples (config qc_exclude.$a is false, so QC-fail samples are included)"
+    fi
 }
 
 # Value of one column for one sample.

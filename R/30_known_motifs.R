@@ -107,7 +107,11 @@ if (nrow(sea)) {
   ordv <- intersect(c(unlist(cfg$categorical_covariates), cfg$time_var), names(S))
   so <- S[sample_id %in% dd$sample_id]
   if (length(ordv)) setorderv(so, ordv)
-  dd[, sample := factor(short_id(sample_id), levels = unique(short_id(so$sample_id)))]
+  ## QC-fail samples are kept here (their known-motif enrichment is still a per-sample report) and marked.
+  qf <- if ("qc_pass" %in% names(S)) S$sample_id[S$qc_pass == "fail"] else character()
+  ## full sample ids: short_id() drops _REP<n>, which put both replicates of a condition at the same x position
+  lab <- function(x) paste0(x, ifelse(x %in% qf, " (QC fail)", ""))
+  dd[, sample := factor(lab(sample_id), levels = unique(lab(so$sample_id)))]
   pd <- ggplot(dd, aes(sample, label)) +
     geom_point(aes(size = pmin(-log10(qvalue), 50), colour = log2(enr_ratio))) +
     geom_point(data = dd[denovo_match == TRUE], aes(size = pmin(-log10(qvalue), 50)), shape = 21, colour = "black", stroke = 0.8, fill = NA) +

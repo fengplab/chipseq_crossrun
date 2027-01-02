@@ -11,7 +11,8 @@ mkdir -p "$WORK/regions"
 D="$WORK/regions"
 G=$(genome_file)
 
-mapfile -t S < <(cut -f1 <(sample_col peaks_file))
+qc_report regions peaks_file
+mapfile -t S < <(cut -f1 <(qc_samples regions peaks_file))
 for s in "${S[@]}"; do
     awk -v s="$s" 'BEGIN{OFS="\t"} {print $1,$2,$3,s}' "$WORK/peaks/$s.bed5"
 done | sort -k1,1 -k2,2n > "$D/all_peaks.bed"

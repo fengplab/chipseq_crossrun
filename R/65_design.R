@@ -18,7 +18,14 @@ S0 <- samples_dt(cfg)
 has <- function(v) if (v %in% names(S0)) !is.na(S0[[v]]) & nzchar(S0[[v]]) else rep(FALSE, nrow(S0))
 S0[, included := has("bam_file") & has("control_bam")]
 S0[, reason := fifelse(included, "", fifelse(!has("bam_file"), "no IP BAM", "no control BAM"))]
-wt(S0[, .(sample_id, included, reason)], cfg, "table09a_design_samples")
+## QC-fail samples are left out of the binding models (config qc_exclude.binding_models). They stay in
+## table09a with the reason, so a sample is never dropped without a record of why.
+if ("qc_pass" %in% names(S0) && qc_excluded(cfg, "binding_models")) {
+  S0[qc_pass == "fail", `:=`(included = FALSE,
+                             reason = fifelse(reason == "", "QC fail", paste0(reason, "; QC fail")))]
+}
+wt(S0[, c("sample_id", "included", "reason", if ("qc_pass" %in% names(S0)) "qc_pass"), with = FALSE],
+   cfg, "table09a_design_samples")
 S <- S0[included == TRUE]
 msg(sprintf("design: %d manifest samples, %d with IP and control BAMs, %d left out%s", nrow(S0), nrow(S), nrow(S0) - nrow(S),
             if (nrow(S0) > nrow(S)) paste0(" (", paste(S0[included == FALSE, paste0(sample_id, ": ", reason)], collapse = "; "), ")") else ""))

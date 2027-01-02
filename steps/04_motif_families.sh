@@ -32,6 +32,7 @@ if [[ -n "${FAMILY_COOCC_MIN:-}" && "$FAMILY_COOCC_MODE" == "merge" ]]; then
     cp "$M/families.tsv" "$M/families.tomtom.tsv"
     cp "$M/family_reps.meme" "$C/tomtom_reps.meme"
     pgc=$(pgc_flag fimo)
+    qc_report family_cooccupancy sample_id
     fimo_files=()
     while read -r s _; do
         fa="$WORK/seqs/$s.fa"
@@ -41,7 +42,7 @@ if [[ -n "${FAMILY_COOCC_MIN:-}" && "$FAMILY_COOCC_MODE" == "merge" ]]; then
             "$C/tomtom_reps.meme" "$fa" > "$C/$s.fimo.tsv.tmp"
         mv "$C/$s.fimo.tsv.tmp" "$C/$s.fimo.tsv"
         fimo_files+=("$C/$s.fimo.tsv")
-    done < <(sample_col sample_id)
+    done < <(qc_samples family_cooccupancy sample_id)
     [[ ${#fimo_files[@]} -gt 0 ]] || { log "ERROR: no samples to scan for the co-occupancy stage"; exit 1; }
     log "co-occupancy stage: merging Tomtom families with site-co-occupancy similarity >= $FAMILY_COOCC_MIN (containment rule: ${FAMILY_COOCC_CONTAINMENT}, 0 = off; floor ${FAMILY_COOCC_FLOOR})"
     python3 "$ROOT/bin/cooccupancy.py" merge --families "$M/families.tomtom.tsv" --fimo "${fimo_files[@]}" \

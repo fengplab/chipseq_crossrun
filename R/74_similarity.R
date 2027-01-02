@@ -78,23 +78,33 @@ for (g in names(IDX)) {
   sg <- sm[rel]
   if (length(sg) < 3) { msg("similarity, ", g, " bins: fewer than 3 samples with a usable ceiling; no scaled similarity tests"); next }
   S <- S[rel, rel, drop = FALSE]; mats[[g]] <- S; used[[g]] <- sg
-  Dm <- as.dist(1 - pmin(S, 1))
-  tcols <- terms$term; X <- as.data.frame(dm[match(sg, sample_id), ..tcols])
+  ## The heatmap keeps every sample: where a QC-fail sample sits relative to the others is worth seeing. The
+  ## PERMANOVA and the ICC below are inference about the covariates and leave them out
+  ## (config qc_exclude.similarity_inference).
+  sgi <- sg
+  if ("qc_pass" %in% names(meta) && qc_excluded(cfg, "similarity_inference")) {
+    sgi <- sg[meta$qc_pass[match(sg, meta$sample_id)] != "fail"]
+    msg(sprintf("similarity_inference (%s bins): %d of %d samples; %d QC-fail left out%s", g, length(sgi), length(sg),
+                length(sg) - length(sgi),
+                if (length(sg) > length(sgi)) paste0(" (", paste(setdiff(sg, sgi), collapse = ", "), ")") else ""))
+  }
+  Dm <- as.dist(1 - pmin(S[match(sgi, sg), match(sgi, sg), drop = FALSE], 1))
+  tcols <- terms$term; X <- as.data.frame(dm[match(sgi, sample_id), ..tcols])
   use <- names(X)[vapply(X, function(v) length(unique(v)) > 1, logical(1))]
-  if (length(use) && length(sg) > length(use) + 1) {
+  if (length(use) && length(sgi) > length(use) + 1) {
     names(X) <- make.names(names(X))
     f <- stats::as.formula(paste("Dm ~", paste(make.names(use), collapse = " + ")))
     ad <- as.data.frame(vegan::adonis2(f, data = X, permutations = s$permutations, by = "margin"))
     ad$term <- rownames(ad)
     perm[[g]] <- data.table(group = g, term = ad$term, df = ad$Df, sum_sq = ad$SumOfSqs, R2 = ad$R2, F = ad$F, p = ad$`Pr(>F)`,
-                            permutations = s$permutations, n_samples = length(sg))[!term %in% c("Residual", "Total")][, term := use[match(term, make.names(use))]]
+                            permutations = s$permutations, n_samples = length(sgi))[!term %in% c("Residual", "Total")][, term := use[match(term, make.names(use))]]
   }
-  mg <- meta[match(sg, sample_id)]
+  mg <- meta[match(sgi, sample_id)]
   for (v in unique(terms$covariate)) {
     if (!v %in% names(meta)) next
     grp <- factor(mg[[v]]); if (nlevels(grp) < 2) next
     ad1 <- as.data.frame(vegan::adonis2(Dm ~ grp, permutations = s$permutations))
-    ssb <- ad1$SumOfSqs[1]; ssw <- ad1$SumOfSqs[2]; N <- length(sg); g_ <- nlevels(grp)
+    ssb <- ad1$SumOfSqs[1]; ssw <- ad1$SumOfSqs[2]; N <- length(sgi); g_ <- nlevels(grp)
     msb <- ssb / (g_ - 1); msw <- ssw / (N - g_); n0 <- (N - sum(table(grp)^2) / N) / (g_ - 1)
     icc[[paste(g, v)]] <- data.table(group = g, covariate = v, levels = g_, R2 = ad1$R2[1], icc = (msb - msw) / (msb + (n0 - 1) * msw),
                                      p = ad1$`Pr(>F)`[1], permutations = s$permutations, n_samples = N)
@@ -112,7 +122,7 @@ for (g in names(mats)) {
                                     main = sprintf("Scaled similarity of binding, %s bins", if (g == "censat") "CenSat" else "other"),
                                     cellwidth = 0.3 * 72, cellheight = 0.3 * 72),
                 cfg, paste0("fig09f_similarity_", g), width = w, height = h)
-  fig_note(cfg, paste0("fig09f_similarity_", g), sprintf("%d samples, %d bins, %s reads.%s", length(sg), ceil[[g]]$n_bins[1], arm, if (length(sg) < length(sm)) sprintf(" %d sample(s) with split-half r <= 0 left out.", length(sm) - length(sg)) else ""))
+  fig_note(cfg, paste0("fig09f_similarity_", g), sprintf("%d samples (QC-fail included: the heatmap shows every sample; the PERMANOVA and ICC of tables 09n and 09o leave them out), %d bins, %s reads.%s", length(sg), ceil[[g]]$n_bins[1], arm, if (length(sg) < length(sm)) sprintf(" %d sample(s) with split-half r <= 0 left out.", length(sm) - length(sg)) else ""))
 }
 if (length(icc)) {
   ic <- rbindlist(icc)

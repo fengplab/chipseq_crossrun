@@ -60,7 +60,8 @@ enrich_sample() {
 }
 export -f enrich_sample
 genome_file >/dev/null
-cut -f1 <(sample_col peaks_file) | xargs -P "$THREADS" -I{} bash -c 'enrich_sample "$@"' _ {}
+qc_report enrichment peaks_file
+cut -f1 <(qc_samples enrichment peaks_file) | xargs -P "$THREADS" -I{} bash -c 'enrich_sample "$@"' _ {}
 printf "null_model\t%s\nn_shuffles\t%s\noverlap_rule\t%s\noverlap_fraction\t%s\nsame_chrom\t%s\ninclude_bed\t%s\nexclude_bed\t%s\n" \
     "$NULL_MODEL" "$N_SHUFFLES" "$OVERLAP_RULE" "$OVERLAP_FRACTION" "$SAME_CHROM" "$INCLUDE_BED" "$EXCLUDE_BED" \
     > "$WORK/repeats/null_settings.tsv"

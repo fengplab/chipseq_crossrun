@@ -290,19 +290,24 @@ fi
 #   linkage  the earlier rule: site co-occupancy in the peak windows, average linkage cut at family_cooccupancy_min
 MODS="$WORK/motifs/family_modules.tsv"
 MOD_EXTRA=("$WORK/motifs/family_module_sweep.tsv" "$WORK/motifs/family_module_layout.tsv" "$WORK/motifs/family_module_overlap.tsv")
+## The modules group the families, so a QC-fail sample must not help decide the grouping (config
+## qc_exclude.module_clustering). Its own scans and its motif-site prevalence are kept: only the evidence that
+## clusters families is filtered here.
+qc_report module_clustering sample_id
 site_files=()
 while read -r s _; do
-    [[ -s "$WORK/scan/$s.peaks.sites.bed.gz" ]] && site_files+=("$WORK/scan/$s.peaks.sites.bed.gz")
-done < <(sample_col sample_id)
+    if [[ -s "$WORK/scan/$s.peaks.sites.bed.gz" ]]; then site_files+=("$WORK/scan/$s.peaks.sites.bed.gz"); fi
+done < <(qc_samples module_clustering sample_id)
 if [[ "$FAMILY_COOCC_MODE" == "modules" && "${FAMILY_MODULES_METHOD:-leiden}" == "leiden" ]]; then
     bash "$ROOT/bin/genome_fimo.sh" "$1"                               # cached; shared with the genome-site tables
     spc=()
-    if [[ -n "${SPACING_FLANK:-}" ]]; then
-        for f in "$WORK"/scan/*.wide.spacing.tsv; do [[ -s "$f" ]] && spc+=("$f"); done
-    else
+    if [[ -z "${SPACING_FLANK:-}" ]]; then
         log "WARNING: motifs.spacing_flank is not set: module periodicity uses the standard peak-window spacing"
-        for f in "$WORK"/scan/*.peaks.spacing.tsv; do [[ -s "$f" ]] && spc+=("$f"); done
     fi
+    while read -r s _; do                      # per sample, not a glob: the same QC filter as the site files
+        f="$WORK/scan/$s.$([[ -n "${SPACING_FLANK:-}" ]] && echo wide || echo peaks).spacing.tsv"
+        if [[ -s "$f" ]]; then spc+=("$f"); fi
+    done < <(qc_samples module_clustering sample_id)
     EV="$WORK/motifs/module_evidence"
     cen_args=()
     if [[ ",$FM_WEIGHTS," == *",censat=0,"* || ",$FM_WEIGHTS," == *",censat=0.0,"* ]]; then
