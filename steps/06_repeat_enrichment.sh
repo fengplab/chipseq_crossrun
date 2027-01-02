@@ -11,9 +11,18 @@
 # The same overlap rule (config repeats.overlap_rule) is applied to observed and shuffled peaks.
 source "$1"; source "$(dirname "$0")/../bin/lib.sh"
 mkdir -p "$WORK/repeats"
-FEATURE_SETS="repeatmasker censat"
-if [[ "${CENSAT_SECONDARY:-0}" == "1" && -s "$WORK/annot/censat_secondary.class.bed" ]]; then
-    FEATURE_SETS="$FEATURE_SETS censat_secondary"
+FEATURE_SETS=""
+for fs in repeatmasker censat censat_secondary; do
+    if [[ "$fs" == "censat_secondary" && "${CENSAT_SECONDARY:-0}" != "1" ]]; then continue; fi
+    if [[ -s "$WORK/annot/$fs.class.bed" ]]; then
+        FEATURE_SETS="${FEATURE_SETS:+$FEATURE_SETS }$fs"
+    else
+        log "no $fs annotation (work/annot/$fs.class.bed is absent or empty): that feature set is skipped"
+    fi
+done
+if [[ -z "$FEATURE_SETS" ]]; then
+    log "ERROR: no annotation class file in $WORK/annot; run step 01 first"
+    exit 1
 fi
 export FEATURE_SETS
 log "feature sets: $FEATURE_SETS"
