@@ -268,6 +268,29 @@ step; set `repeats.secondary_classes: false` to use primary classes only. The cl
 table are written to `work/annot/censat_classification/` and published as `table03g_censat_secondary_classification`;
 read the "possible parsing artifacts" section of the summary after changing the annotation.
 
+**Active vs inactive HOR.** CenSat v2.0 had a primary class `active_hor`; **v2.1 dropped it** and marks the live
+(active) array with a trailing `L` on the array name inside the parentheses (`hor_1_1(S1C1H1L)`), which is a
+secondary class here. So under v2.1 every alpha-satellite HOR array has primary class `hor`, `hor_X` or `hor_Y`
+whether or not it is active, and the primary-class labels say only "Alpha-satellite HOR" — they must not call any
+of them inactive. The activity split is reported through two aggregate labels that step 01 adds to the
+`censat_secondary` feature set beside the individual arrays: `hor_active` (a secondary class of that record ends in
+`L`) and `hor_not_active` (the array is named and does not). A HOR record with **no** secondary class gets neither
+label, because an unnamed array cannot be called not-active; `work/annot/censat_classification/censat.hor_activity.tsv`
+records every HOR record with `active`, `not_active` or `unknown`, and flags any record carrying both an `L` and a
+non-`L` array (counted as active, since a live array is present in it). `dhor` and every other class are left
+alone even if a label of theirs ends in `L`.
+
+The aggregates are in the `censat_secondary` class BED but deliberately **not** in `censat.secondary_sets.tsv`:
+they are a grouping over peaks and motif sites, not a per-bin stratum. Putting them in the sets file would make
+every HOR bin multi-label and so drop it from the binding models' secondary strata under the default
+`multilabel: hold_out`. The binding models are therefore unaffected by them.
+
+Being labels of that feature set, they go through the same shuffled null as every other label, which is why they
+are emitted at step 01 rather than summed afterwards: a peak spanning two live arrays would be counted twice by a
+sum over array labels, while `count_labels` keys on peak x label and counts it once. A HOR peak is counted under
+both its array and its activity, so these labels overlap the array labels in the same feature set -- one more
+reason its counts do not sum to the peak total.
+
 The secondary classes are then a third feature set, `censat_secondary`, running through the same enrichment as the
 primary classes (`table03h_log2oe_censat_secondary`, `fig03a_log2oe_censat_secondary_heatmap`,
 `table03i_censat_secondary_by_primary`, `table03j_censat_secondary_by_chromosome`), and through the motif site
