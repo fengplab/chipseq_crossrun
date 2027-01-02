@@ -797,3 +797,14 @@ table03j_censat_secondary_by_chromosome	pct_of_class_peaks	n_peaks as a percenta
 table09s_models_secondary_class_covariates	_table_	Pooled effect of each CenSat secondary class as a covariate of the per-class binding models (binding_models.secondary.covariate): the shift in log2 IP/input of bins in that secondary class, within the primary class and GC x mappability stratum, with the motif terms held constant. These are covariates of the primary analysis, not motif terms: they carry no site coverage and no site gate, and they are pooled and adjusted as their own term set (secondary_class). The motif effects stratified by secondary class are the separate analysis in table09f (stratum = secondary).
 table09s_models_secondary_class_covariates	kind	covariate (as opposed to a motif term of the model).
 table09s_models_secondary_class_covariates	term_id	CenSat secondary class.
+table08i_insert_median_shift_pooled	_table_	Median insert (fragment) size of the IP minus that of the control, per CenSat class and condition, as drawn in Figure 8d. A condition's replicates are pooled: the fragments of its IP libraries form one distribution and those of its control libraries another, and each median is taken from the pooled distribution, which is not the mean of the per-library medians in table08f. Control libraries are deduplicated first, because replicates of a condition usually share one. Rows with fewer than 50 pooled fragments on either side are left out.
+table08i_insert_median_shift_pooled	condition	Sample id without its _REP<n> suffix: the replicates pooled into this row.
+table08i_insert_median_shift_pooled	class	CenSat class code, as in the bin table (outside_censat covers fragments in no CenSat record).
+table08i_insert_median_shift_pooled	class_name	Readable name of the CenSat class.
+table08i_insert_median_shift_pooled	n_replicates	IP libraries pooled for this condition.
+table08i_insert_median_shift_pooled	n_controls	Distinct control libraries pooled for this condition (1 when the replicates share one).
+table08i_insert_median_shift_pooled	n_fragments_ip	Fragments in this class over the pooled IP libraries.
+table08i_insert_median_shift_pooled	median_insert_ip	Median insert size of the pooled IP fragments in this class, bp.
+table08i_insert_median_shift_pooled	n_fragments_control	Fragments in this class over the pooled control libraries.
+table08i_insert_median_shift_pooled	median_insert_control	Median insert size of the pooled control fragments in this class, bp.
+table08i_insert_median_shift_pooled	shift	median_insert_ip minus median_insert_control, bp. Positive means the IP's fragments in this class are longer than the control's.

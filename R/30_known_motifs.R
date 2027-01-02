@@ -107,7 +107,10 @@ if (nrow(sea)) {
   ordv <- intersect(c(unlist(cfg$categorical_covariates), cfg$time_var), names(S))
   so <- S[sample_id %in% dd$sample_id]
   if (length(ordv)) setorderv(so, ordv)
-  dd[, sample := factor(short_id(sample_id), levels = unique(short_id(so$sample_id)))]
+  ## full sample ids: short_id() drops _REP<n>, which put both replicates of a condition on the same x position,
+  ## so their points overplotted and one replicate's size and colour hid the other. A SEA q-value is per sample and
+  ## is not meaningful averaged, so the replicates stay separate here.
+  dd[, sample := factor(sample_id, levels = unique(so$sample_id))]
   pd <- ggplot(dd, aes(sample, label)) +
     geom_point(aes(size = pmin(-log10(qvalue), 50), colour = log2(enr_ratio))) +
     geom_point(data = dd[denovo_match == TRUE], aes(size = pmin(-log10(qvalue), 50)), shape = 21, colour = "black", stroke = 0.8, fill = NA) +
