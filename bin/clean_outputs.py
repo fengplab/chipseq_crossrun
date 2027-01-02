@@ -237,8 +237,27 @@ def main():
         ap.error("give either --steps or --all")
 
     import yaml
+    if not os.path.isfile(a.config):
+        raise SystemExit(f"[clean] no such file: {a.config}")
     with open(a.config) as fh:
-        cfg = yaml.safe_load(fh) or {}
+        text = fh.read()
+    ## the manifest is the other file on the command line of every step, and it is a TSV: name it rather than
+    ## letting the YAML parser report a stray tab from somewhere in the middle of it
+    first = text.split("\n", 1)[0]
+    if a.config.endswith((".tsv", ".csv")) or ("\t" in first and "sample_id" in first):
+        raise SystemExit(f"[clean] {a.config} looks like the manifest (one row per sample), not the config.\n"
+                         f"        Pass the config that names outdir, the same one run_all.sh takes, "
+                         f"e.g. config/<run>.yaml")
+    try:
+        cfg = yaml.safe_load(text) or {}
+    except yaml.YAMLError as e:
+        raise SystemExit(f"[clean] {a.config} is not valid YAML: {str(e).splitlines()[0]}")
+    if not isinstance(cfg, dict):
+        raise SystemExit(f"[clean] {a.config} does not contain a YAML mapping of settings; "
+                         f"pass the config that names outdir")
+    if "outdir" not in cfg:
+        raise SystemExit(f"[clean] {a.config} has no 'outdir' setting, so there is nothing to clean; "
+                         f"is this the config that run_all.sh takes?")
     ## exactly as bin/00_setup.py resolves it: a relative outdir is relative to the current directory, not to the
     ## config file, so this must be run from the same directory as run_all.sh was
     out = os.path.realpath(os.path.abspath(cfg.get("outdir", "crossrun_out")))

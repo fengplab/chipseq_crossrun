@@ -68,6 +68,15 @@ ok "and its tables are found" "grep -q 'tables/table03b_log2oe_censat.tsv' '$O/r
 ( cd "$O" && ! python3 "$C" proj/config/run.yaml --steps 10 > "$O/rel2.log" 2>&1 )
 ok "run from elsewhere it says which directory it resolved against" "grep -q 'resolves against the current directory' '$O/rel2.log'"
 
+# the wrong file on the command line: the manifest is a TSV and the YAML parser's report on it is unreadable
+printf 'sample_id\trun_id\tresults_dir\nA\tB\tC\n' > "$O/manifest.tsv"
+ok "names the manifest instead of reporting a stray tab" "! python3 '$C' '$O/manifest.tsv' --all > '$O/m1.log' 2>&1 && grep -q 'looks like the manifest' '$O/m1.log'"
+printf 'threads: 8\n' > "$O/no_outdir.yaml"
+ok "a config without outdir is named as such" "! python3 '$C' '$O/no_outdir.yaml' --all > '$O/m2.log' 2>&1 && grep -q \"no 'outdir' setting\" '$O/m2.log'"
+printf 'a: [1, 2\n' > "$O/broken.yaml"
+ok "invalid YAML gives one line, not a traceback" "! python3 '$C' '$O/broken.yaml' --all > '$O/m3.log' 2>&1 && grep -q 'is not valid YAML' '$O/m3.log' && [[ \$(wc -l < '$O/m3.log') -le 2 ]]"
+ok "a missing file is named" "! python3 '$C' '$O/nope.yaml' --all > '$O/m4.log' 2>&1 && grep -q 'no such file' '$O/m4.log'"
+
 # guards
 printf 'outdir: %s\n' "$ROOT" > "$O/repo.yaml"
 ok "refuses an outdir that is a code checkout" "! python3 '$C' '$O/repo.yaml' --all > '$O/g1.log' 2>&1 && grep -q 'code checkout' '$O/g1.log'"
