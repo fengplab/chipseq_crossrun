@@ -87,6 +87,26 @@ bh <- function(p) p.adjust(p, method = "BH")
 
 ## short sample label for plots
 short_id <- function(x) sub("_REP[0-9]+$", "", x)
+
+## Mean of a per-sample value over the replicates of each condition, where a condition is sample_id without its
+## _REP<n> suffix (short_id). For a figure with one mark per condition this is what the mark must show: plotting
+## per-sample rows against short_id() instead makes ggplot stack or overplot the replicates silently.
+##   x        one row per sample_id and group, the value in column `value`
+##   samples  every sample_id belonging in the denominator, including any with no row in x (a sample whose value
+##            is zero everywhere contributes zeros, and dropping it would overstate its condition)
+## A (sample, group) pair with no row counts as zero: the denominator is the condition's replicate count, not the
+## number of rows present. Summing would weight a condition by how many replicates it has; mean() over the rows
+## present would divide by too few.
+## Returns condition, the group column, the averaged value, and n = replicates averaged.
+replicate_mean <- function(x, samples, value = "pct", group = "lab") {
+  stopifnot(is.data.table(x), all(c("sample_id", value, group) %in% names(x)))
+  nrep <- data.table(sample_id = unique(samples))[, .(n = .N), by = .(condition = short_id(sample_id))]
+  tot <- copy(x)[, condition := short_id(sample_id)][, .(v = sum(get(value))), by = c("condition", group)]
+  out <- merge(tot, nrep, by = "condition", all.x = TRUE)
+  if (anyNA(out$n)) stop("replicate_mean: samples is missing ", paste(unique(out[is.na(n), condition]), collapse = ", "))
+  out[, (value) := v / n][, v := NULL]
+  setcolorder(out, c("condition", group, value, "n"))[]
+}
 ## rough printed width of text, inches (Helvetica/Arial: about 0.55 em per character)
 text_in <- function(x, pt) {
   x <- as.character(x); x[is.na(x)] <- "NA"                # missing values print as "NA"; nchar(NA) would be NA

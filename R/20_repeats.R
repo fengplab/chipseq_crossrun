@@ -101,13 +101,21 @@ cs <- t3[feature_set == "censat" & label != "ANY"]
 if (nrow(cs)) {
   topl <- cs[, .(tot = sum(observed)), by = label][order(-tot)][seq_len(min(8, .N)), label]
   cs[, lab := fifelse(label %in% topl, pretty_censat(label), "Other CenSat classes")]
-  cc <- cs[, .(pct = sum(pct_of_peaks)), by = .(sample_id, lab)]
+  ## One bar per condition, each class the MEAN of its replicates, not their sum. x was short_id(sample_id) while
+  ## this table had one row per sample, so geom_col stacked the replicates of a condition: with two replicates the
+  ## bar reached twice the real percentage and each class was drawn as two segments of the same colour.
+  ## A class with no peaks in one replicate has no row at all here, so the mean is sum / (replicates of that
+  ## condition) -- mean() over the rows present would divide by 1 and overstate it. The denominator counts every
+  ## sample of the condition in the enrichment, including one whose peaks all fall outside CenSat.
+  cc <- replicate_mean(cs[, .(pct = sum(pct_of_peaks)), by = .(sample_id, lab)],
+                       t3[feature_set == "censat", unique(sample_id)])
+  nrep <- unique(cc[, .(condition, n)])
   lev <- c(pretty_censat(topl), "Other CenSat classes")
   cc[, lab := factor(lab, levels = lev)]
   pal <- setNames(c(c("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948")[seq_along(topl)], "grey70"), lev)
   ## Size from the text: 45-degree sample labels hang left of their bar (the first one past the panel edge unless the
   ## left margin makes room) and need height below the axis; the legend needs its full width, else it is cut at the sides.
-  xl <- short_id(unique(cc$sample_id)); ax_pt <- 8.8                                # theme_minimal(10) axis text
+  xl <- unique(cc$condition); ax_pt <- 8.8                                          # theme_minimal(10) axis text
   lab_run <- text_in(xl, ax_pt) * cos(pi / 4)                                       # horizontal = vertical extent of a label
   key_w <- text_in(lev, 8.8) + 0.45                                                 # one legend column: key + text
   w5 <- max(8, 2 + 0.35 * length(xl))
@@ -115,13 +123,20 @@ if (nrow(cs)) {
   w5 <- max(w5, ncol5 * key_w + 0.6)
   h5 <- 4.6 + lab_run + 0.22 * ceiling(length(lev) / ncol5)
   first_run <- text_in(xl[order(xl)][1], ax_pt) * cos(pi / 4) * 72                  # pt; x is sorted alphabetically
-  p5 <- ggplot(cc, aes(short_id(sample_id), pct, fill = lab)) + geom_col(width = 0.7) +
+  p5 <- ggplot(cc, aes(condition, pct, fill = lab)) + geom_col(width = 0.7) +
     scale_fill_manual(values = pal) + guides(fill = guide_legend(ncol = ncol5)) +
-    labs(x = NULL, y = "% of peaks", fill = NULL, title = "Peaks in centromeric / satellite (CenSat) classes") +
+    labs(x = NULL, y = "% of peaks (mean of replicates)", fill = NULL,
+         title = "Peaks in centromeric / satellite (CenSat) classes") +
     theme_x() + theme(axis.text.x = element_text(angle = 45, hjust = 1),
                       plot.margin = margin(6, 12, 6, max(6, first_run - 0.5 * (w5 * 72 - 60) / length(xl))))
   save_plot(p5, cfg, "fig03b_censat_composition", w5, h5)
-  fig_note(cfg, "fig03b_censat_composition", sprintf("The %d CenSat classes with the most peaks overall are shown individually; the rest are pooled as 'Other'.", length(topl)))
+  multi <- nrep[n > 1][order(-n, condition)]
+  fig_note(cfg, "fig03b_censat_composition",
+           sprintf("The %d CenSat classes with the most peaks overall are shown individually; the rest are pooled as 'Other'. One bar per condition: each class is the mean of that condition's replicates, each weighted equally (a class with no peaks in a replicate counts as 0%% for it), so a bar's height is the mean percentage of peaks in CenSat and not the pooled one. %s Per-sample values: tables/table03b_log2oe_censat.tsv and table03a_repeat_enrichment.tsv.",
+                   length(topl),
+                   if (nrow(multi)) paste0("Averaged over more than one replicate: ",
+                                           paste(sprintf("%s (n=%d)", multi$condition, multi$n), collapse = ", "), ".")
+                   else "Every condition here has a single replicate."))
 
   pl <- rbindlist(lapply(list.files(file.path(cfg$work, "repeats"), "\\.censat\\.peak_labels\\.tsv$", full.names = TRUE),
                          function(f) { d <- fread(f, header = FALSE, col.names = c("peak_id", "chrom", "label"))
